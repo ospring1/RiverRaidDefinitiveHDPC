@@ -73,6 +73,7 @@ template <class IO, class S> void videoFields(IO& io, S& v) {
     io.val("msaa", v.msaa); io.val("frame_interpolation", v.frameInterpolation);
     io.val("brightness", v.brightness); io.val("contrast", v.contrast); io.val("saturation", v.saturation);
     io.val("gamma", v.gamma); io.val("palette_hue", v.paletteHue); io.val("palette_saturation", v.paletteSaturation);
+    io.val("palette_mode", v.paletteMode); io.val("vibrance", v.vibrance);
     io.val("hide_hmove_bars", v.hideHmoveBars); io.val("hd_textures", v.hdTextures);
 }
 template <class IO, class S> void audioFields(IO& io, S& a) {

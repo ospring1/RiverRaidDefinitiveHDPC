@@ -41,6 +41,8 @@ struct VideoSettings {
     bool frameInterpolation = true;         // Enhanced renderer: smooth motion above 60 Hz
     float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f, gamma = 1.0f;
     float paletteHue = -8.0f, paletteSaturation = 0.40f;
+    int paletteMode = 1;                    // 0 = NTSC composite (soft), 1 = RGB vivid
+    float vibrance = 0.35f;                 // boosts muted colours more than saturated ones
     bool hideHmoveBars = true;
     bool hdTextures = true;                 // use packs from texture/ when present
 };

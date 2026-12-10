@@ -184,6 +184,7 @@ void tabGraphics(App& app) {
         resetPicture();
         v.aspect = AspectMode::Tv4x3; v.filter = ScaleFilter::Nearest; v.crt = CrtMode::Off;
         v.antiAlias = AntiAlias::Off; v.hideHmoveBars = false;
+        v.paletteMode = 0; v.vibrance = 0.0f;
         palette = dirty = true;
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_original_tip"));
@@ -192,6 +193,7 @@ void tabGraphics(App& app) {
         resetPicture();
         v.aspect = AspectMode::Widescreen; v.filter = ScaleFilter::SharpBilinear; v.crt = CrtMode::Off;
         v.antiAlias = AntiAlias::Fxaa; v.hideHmoveBars = true;
+        v.paletteMode = 1; v.vibrance = 0.35f;
         palette = dirty = true;
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_modern_tip"));
@@ -201,6 +203,7 @@ void tabGraphics(App& app) {
         v.aspect = AspectMode::Tv4x3; v.filter = ScaleFilter::SharpBilinear; v.crt = CrtMode::Crt;
         v.scanlines = 0.35f; v.curvature = 0.08f; v.vignette = 0.25f; v.maskStrength = 0.15f;
         v.antiAlias = AntiAlias::Off; v.hideHmoveBars = true;
+        v.paletteMode = 0; v.vibrance = 0.15f;
         palette = dirty = true;
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_crt_tip"));
@@ -251,6 +254,13 @@ void tabGraphics(App& app) {
     ImGui::EndDisabled();
 
     sectionTitle("video.section_color");
+    {
+        const char* modes[] = {tr("video.palette_composite"), tr("video.palette_rgb")};
+        if (ImGui::Combo((std::string(tr("video.palette_mode")) + "##pm").c_str(), &v.paletteMode, modes, 2)) {
+            palette = dirty = true;
+        }
+    }
+    dirty |= sliderF("video.vibrance", v.vibrance, 0.0f, 1.0f);
     dirty |= sliderF("video.brightness", v.brightness, 0.5f, 1.5f);
     dirty |= sliderF("video.contrast", v.contrast, 0.5f, 1.5f);
     dirty |= sliderF("video.saturation", v.saturation, 0.0f, 2.0f);

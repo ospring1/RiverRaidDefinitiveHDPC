@@ -34,7 +34,7 @@ private:
     int texW_ = 0, texH_ = 0;
     Rect rect_{};
     struct {
-        int tex, texSize, outSize, filter, crt, scan, curv, vig, mask, bright, contrast, sat, gamma;
+        int tex, texSize, outSize, filter, crt, scan, curv, vig, mask, bright, contrast, sat, gamma, vibrance;
     } u_{};
 };
 

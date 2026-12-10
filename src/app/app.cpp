@@ -195,6 +195,7 @@ void App::applyPalette() {
     PaletteParams p;
     p.hueShiftDeg = settings.video.paletteHue;
     p.saturation = settings.video.paletteSaturation;
+    p.rgb = settings.video.paletteMode == 1;
     game.setPalette(p);
     game.setHideHmoveBars(settings.video.hideHmoveBars);
 }

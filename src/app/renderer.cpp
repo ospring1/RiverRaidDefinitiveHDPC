@@ -30,7 +30,7 @@ uniform vec2 uOutSize;
 uniform int uFilter;      // 0 nearest, 1 sharp bilinear, 2 bilinear
 uniform int uCrt;         // 0 off, 1 scanlines, 2 full CRT
 uniform float uScan, uCurv, uVig, uMask;
-uniform float uBright, uContrast, uSat, uGamma;
+uniform float uBright, uContrast, uSat, uGamma, uVibrance;
 
 vec3 sampleSource(vec2 uv) {
     if (uFilter == 0) {
@@ -78,6 +78,10 @@ void main() {
     col *= uBright;
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(l), col, uSat);
+    // Vibrance: saturate muted colours more than already-vivid ones.
+    float cmax = max(col.r, max(col.g, col.b));
+    float cmin = min(col.r, min(col.g, col.b));
+    col = mix(vec3(l), col, 1.0 + uVibrance * (1.0 - (cmax - cmin)));
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / uGamma));
     oColor = vec4(col, 1.0);
 }
@@ -159,7 +163,8 @@ bool Renderer::init() {
     }
     auto loc = [&](const char* n) { return gl::GetUniformLocation(program_, n); };
     u_ = {loc("uTex"), loc("uTexSize"), loc("uOutSize"), loc("uFilter"), loc("uCrt"), loc("uScan"),
-          loc("uCurv"), loc("uVig"), loc("uMask"), loc("uBright"), loc("uContrast"), loc("uSat"), loc("uGamma")};
+          loc("uCurv"), loc("uVig"), loc("uMask"), loc("uBright"), loc("uContrast"), loc("uSat"), loc("uGamma"),
+          loc("uVibrance")};
     gl::GenVertexArrays(1, &vao_);
     gl::GenTextures(1, &tex_);
     gl::BindTexture(GL_TEXTURE_2D, tex_);
@@ -277,6 +282,7 @@ void Renderer::draw(int fbW, int fbH, const VideoSettings& v) {
     gl::Uniform1f(u_.contrast, v.contrast);
     gl::Uniform1f(u_.sat, v.saturation);
     gl::Uniform1f(u_.gamma, std::max(0.1f, v.gamma));
+    gl::Uniform1f(u_.vibrance, v.vibrance);
     gl::BindVertexArray(vao_);
     gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 

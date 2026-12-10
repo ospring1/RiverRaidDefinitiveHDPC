@@ -7,7 +7,10 @@
 namespace rr {
 
 std::array<uint32_t, 128> makeNtscPalette(const PaletteParams& p) {
-    static constexpr float kLuma[8] = {0.00f, 0.17f, 0.29f, 0.41f, 0.53f, 0.65f, 0.78f, 0.90f};
+    static constexpr float kLumaComposite[8] = {0.00f, 0.17f, 0.29f, 0.41f, 0.53f, 0.65f, 0.78f, 0.90f};
+    static constexpr float kLumaRgb[8] = {0.02f, 0.16f, 0.30f, 0.44f, 0.58f, 0.71f, 0.84f, 0.96f};
+    const float* kLuma = p.rgb ? kLumaRgb : kLumaComposite;
+    const float chroma = p.rgb ? 1.55f : 1.0f;
     constexpr float kPi = 3.14159265358979f;
     std::array<uint32_t, 128> out{};
     for (int hue = 0; hue < 16; ++hue) {
@@ -22,7 +25,7 @@ std::array<uint32_t, 128> makeNtscPalette(const PaletteParams& p) {
                 const float deg = 168.0f - (hue - 1) * 26.0f + p.hueShiftDeg;
                 const float a = deg * kPi / 180.0f;
                 // Saturation drops slightly at the extremes of the luma range.
-                const float s = p.saturation * (lum == 0 ? 0.6f : 1.0f) * 0.5f;
+                const float s = p.saturation * chroma * (lum == 0 ? 0.6f : 1.0f) * 0.5f;
                 u = s * std::cos(a);
                 v = s * std::sin(a);
                 y = 0.06f + y * 0.94f;

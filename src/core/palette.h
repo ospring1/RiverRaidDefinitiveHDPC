@@ -9,6 +9,9 @@
 namespace rr {
 
 struct PaletteParams {
+    // rgb = true: clean, saturated "RGB-modded console" look (brighter luma
+    // spread, stronger chroma). false: softer composite-TV look.
+    bool rgb = true;
     float saturation = 0.40f;
     float hueShiftDeg = -8.0f;
     float brightness = 1.0f;
