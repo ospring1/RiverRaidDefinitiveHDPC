@@ -149,6 +149,15 @@ void tabVideo(App& app) {
             }
             ImGui::EndCombo();
         }
+        // Any specific value (0 = unlimited).
+        int custom = v.fpsLimit;
+        if (ImGui::InputInt((std::string(tr("video.fps_custom")) + "##fpscustom").c_str(), &custom, 1, 10)) {
+            custom = custom < 0 ? 0 : (custom > 1000 ? 1000 : custom);
+            if (custom != v.fpsLimit) { v.fpsLimit = custom; dirty = true; }
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(?)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.fps_custom_hint"));
     }
     ImGui::EndDisabled();
     if (v.vsync != VSyncMode::Off) ImGui::TextDisabled("%s", tr("video.fps_limit_vsync"));

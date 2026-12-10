@@ -84,7 +84,8 @@ Feito em 2026-12-10 (retorno do primeiro teste):
 - ✅ **FXAA** disponível no renderizador Original (passe de pós-processamento com framebuffer
   intermediário).
 - ✅ Limite de FPS em lista: ilimitado, 30, 60, 75, 120, 144, 165, 240 e 360 (vale com VSync
-  desligado; com VSync ligado acompanha o monitor).
+  desligado; com VSync ligado acompanha o monitor). Também há o campo **FPS personalizado**
+  (qualquer valor de 1 a 1000; 0 = sem limite), salvo no `riverraid.ini`.
 - Opções de vídeo disponíveis hoje: modo de tela (janela, sem bordas, exclusiva), resolução,
   taxa de atualização (Hz) na exclusiva, VSync (desligado, ligado, adaptativo), limite de FPS,
   mostrar FPS, filtro de textura (vizinho, bilinear nítido, bilinear), proporção (4:3, pixel
