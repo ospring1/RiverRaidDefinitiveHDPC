@@ -17,6 +17,8 @@ game/*
 # user data generated at runtime
 riverraid.ini
 riverraid.log
+logs/
+*.dmp
 save/states/
 save/screenshots/
 *.rrstate

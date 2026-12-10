@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "log.h"
+
 namespace rr {
 
 namespace {
@@ -173,11 +175,15 @@ SDL_Gamepad* Input::padFor(int player) const {
 void Input::handleEvent(const SDL_Event& e) {
     switch (e.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
-        if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) pads_.push_back(g);
+        if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) {
+            pads_.push_back(g);
+            RR_LOG("Controller connected: #%d %s", int(pads_.size()), SDL_GetGamepadName(g) ? SDL_GetGamepadName(g) : "?");
+        }
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:
         for (size_t i = 0; i < pads_.size(); ++i)
             if (SDL_GetGamepadID(pads_[i]) == e.gdevice.which) {
+                RR_LOG("Controller disconnected: #%d", int(i + 1));
                 SDL_CloseGamepad(pads_[i]);
                 pads_.erase(pads_.begin() + long(i));
                 break;

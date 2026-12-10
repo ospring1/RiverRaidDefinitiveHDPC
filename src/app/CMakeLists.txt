@@ -11,7 +11,9 @@ add_executable(RiverRaidLauncher WIN32
   i18n.cpp
   paths.cpp
   gl.cpp
+  log.cpp
 )
+target_compile_definitions(RiverRaidLauncher PRIVATE RR_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(WIN32)
   target_sources(RiverRaidLauncher PRIVATE app.rc)
 endif()

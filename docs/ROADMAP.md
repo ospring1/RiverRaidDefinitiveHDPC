@@ -112,7 +112,14 @@ Pendente:
   Segoe UI do sistema).
 - ⏳ Navegação completa da UI pelo controle (o ImGui já tem navegação; falta testar).
 - ⏳ CI no GitHub Actions (Windows + Linux) rodando o `rr_headless` sem ROM, ou só compilando.
-- ⏳ Pacote de release (zip com exe + pastas vazias + READMEs).
+- ✅ Pacote de release v1.0 (2026-12-10): `RiverRaidDefinitiveHDPC-v1.0-win64.zip` com o exe, as pastas
+  `game/ mods/ texture/ save/`, `README.txt` bilíngue e `LICENSE.txt`. O exe é autossuficiente (SDL3 estático).
+- ✅ Ícone do projeto (arte do autor): fundo transparente gerado por `tools/make_icon.py`; usado no README,
+  no `.exe` (`assets/icon/RiverRaid.ico`), na janela e no topo do launcher.
+- ✅ Log por sessão em `logs/riverraid_AAAA-MM-DD_HH-MM-SS.log` (versão, GPU, tela, MD5 da ROM, configurações,
+  modo, controles conectados, save states, mensagens do SDL). Em caso de travamento grava a exceção e um
+  `.dmp` com o mesmo nome e avisa o jogador. Guarda as 10 últimas sessões. O log não grava caminhos de pastas
+  (para não expor o nome do usuário). Botão `logs/` na aba About. Teste: `--test-crash`.
 
 ## Fase 3: Co-op 🔄
 

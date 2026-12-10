@@ -12,6 +12,7 @@
 #include "gl.h"
 #include "i18n.h"
 #include "icon_data.h"
+#include "log.h"
 #include "ui.h"
 #include "util/png_write.h"
 
@@ -50,9 +51,15 @@ bool App::initWindow() {
         return false;
     }
     SDL_GL_MakeCurrent(window, gl_);
+    auto glStr = [](GLenum e) { const GLubyte* s = gl::GetString(e); return s ? reinterpret_cast<const char*>(s) : "?"; };
+    RR_LOG("GPU: %s | %s | OpenGL %s", glStr(GL_VENDOR), glStr(GL_RENDERER), glStr(GL_VERSION));
+    if (const SDL_DisplayMode* d = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window)))
+        RR_LOG("Display: %dx%d @ %.2f Hz", d->w, d->h, double(d->refresh_rate));
     applyVSync();
     applyWindowMode();
-    return renderer.init();
+    const bool ok = renderer.init();
+    if (!ok) RR_LOG("ERROR: renderer initialization failed");
+    return ok;
 }
 
 void App::initImGui() {
@@ -87,6 +94,8 @@ int App::run(int argc, char** argv) {
         return 1;
     }
     paths = Paths::init();
+    logfile::init(paths.log);
+    RR_LOG("Platform: %s, %d CPU cores, %d MB RAM", SDL_GetPlatform(), SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
     settings.load(paths.config);
     setLanguage(settings.ui.language);
     input.bindings = settings.input;
@@ -107,6 +116,11 @@ int App::run(int argc, char** argv) {
         if (a == "--smoke-test" && i + 1 < argc) smokeSeconds = std::atof(argv[i + 1]);
         if (a == "--mode" && i + 1 < argc) smokeMode = std::atoi(argv[i + 1]);
         if (a == "--bot-p2") botP2_ = true;
+        if (a == "--test-crash") {  // checks the crash report (log + minidump)
+            RR_LOG("Crash test requested");
+            volatile int* p = nullptr;
+            *p = 1;
+        }
     }
 
     // A ROM path on the command line (or dropped on the exe) is copied to game/.
@@ -163,6 +177,7 @@ void App::shutdown() {
     ImGui::DestroyContext();
     if (gl_) SDL_GL_DestroyContext(gl_);
     if (window) SDL_DestroyWindow(window);
+    logfile::shutdown();
     SDL_Quit();
 }
 
@@ -223,7 +238,13 @@ void App::saveSettings() {
 // ---------------------------------------------------------------------------
 // ROM / game flow
 // ---------------------------------------------------------------------------
-void App::rescanRom() { rom = findRom(paths.game); }
+void App::rescanRom() {
+    rom = findRom(paths.game);
+    if (rom.data4k.empty()) RR_LOG("ROM: none found in game/");
+    else
+        RR_LOG("ROM: %s | MD5 %s | %s%s", pathToUtf8(rom.path.filename()).c_str(), rom.md5.c_str(), rom.variant.c_str(),
+               rom.supported() ? "" : " (unknown dump: plain mode)");
+}
 
 void App::browseRom() {
     static const SDL_DialogFileFilter filters[] = {{"Atari 2600 ROM", "a26;bin;rom"}};
@@ -274,6 +295,7 @@ void App::chooseMode(int index) {
     menuOpen = false;
     paused = false;
     if (screen == Screen::Playing && game.active()) game.begin(g.players, coopRules(g.coop));
+    RR_LOG("Mode: %s", tr(kModeKeys[std::clamp(index, 0, kNumModes - 1)]));
     osd(tr(kModeKeys[std::clamp(index, 0, kNumModes - 1)]));
 }
 
@@ -295,7 +317,13 @@ void App::startGame() {
     const auto& g = settings.game;
     // With the mode menu the ROM boots to its idle title screen behind the menu;
     // otherwise the last used mode starts right away.
-    if (!game.start(rom, g.players, coopRules(g.coop), !g.showModeSelect)) return;
+    const auto& v = settings.video;
+    RR_LOG("Game start: window mode %d, %dx%d, vsync %d, fps limit %d, run-ahead %d", int(v.windowMode), v.windowW,
+           v.windowH, int(v.vsync), v.fpsLimit, v.runAhead);
+    if (!game.start(rom, g.players, coopRules(g.coop), !g.showModeSelect)) {
+        RR_LOG("ERROR: the game could not start");
+        return;
+    }
     applyPalette();
     audio.clear();
     emuAccum_ = 0;
@@ -307,6 +335,7 @@ void App::startGame() {
 }
 
 void App::backToLauncher() {
+    RR_LOG("Back to launcher");
     game.stop();
     audio.clear();
     screen = Screen::Launcher;
@@ -328,6 +357,7 @@ void App::saveState() {
     char msg[128];
     if (game.saveState(slotPath(slot)) == StateResult::Ok) SDL_snprintf(msg, sizeof(msg), tr("osd.saved"), slot);
     else SDL_snprintf(msg, sizeof(msg), "%s", "Save failed");
+    RR_LOG("Save state slot %d: %s", slot, msg);
     osd(msg);
 }
 
@@ -340,6 +370,7 @@ void App::loadState() {
     case StateResult::Empty: SDL_snprintf(msg, sizeof(msg), tr("osd.no_state"), slot); break;
     default: SDL_snprintf(msg, sizeof(msg), tr("osd.bad_state"), slot); break;
     }
+    RR_LOG("Load state slot %d: %s", slot, msg);
     osd(msg);
 }
 

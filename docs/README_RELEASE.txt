@@ -1,4 +1,4 @@
-RiverRaidDefinitiveHDPC v0.9 (beta)
+RiverRaidDefinitiveHDPC v1.0
 By Gustavo "Spring" Melo (Spring Code)
 
 Unofficial native Windows port of River Raid (Atari 2600, 1982).
@@ -35,6 +35,13 @@ Settings, save states and screenshots stay next to the executable
 (riverraid.ini and the "save" folder).
 Configuracoes, save states e capturas ficam ao lado do executavel
 (riverraid.ini e a pasta "save").
+
+BUG REPORTS / REPORTAR BUGS
+---------------------------
+Attach the newest file from the "logs" folder (and the .dmp file
+if the game closed with an error).
+Anexe o arquivo mais recente da pasta "logs" (e o arquivo .dmp
+se o jogo fechou com erro).
 
 This project is not affiliated with or endorsed by Activision or Atari.
 River Raid is a trademark of Activision; Atari 2600 is a trademark of

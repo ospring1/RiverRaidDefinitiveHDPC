@@ -3,6 +3,7 @@
 //   mods/      mods (see docs/MODDING.md)
 //   texture/   HD texture packs (see docs/TEXTURE_PACKS.md)
 //   save/      high scores, save states (save/states) and screenshots
+//   logs/      one log per session (riverraid_<date>.log) and crash dumps, for bug reports
 //   riverraid.ini  settings
 // SPDX-License-Identifier: MIT
 #pragma once

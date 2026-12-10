@@ -398,8 +398,12 @@ void tabAbout(App& app) {
     if (ImGui::Button("texture/")) app.openFolder(app.paths.texture);
     ImGui::SameLine();
     if (ImGui::Button("save/")) app.openFolder(app.paths.save);
+    ImGui::SameLine();
+    if (ImGui::Button("logs/")) app.openFolder(app.paths.log);
     ImGui::Spacing();
-    ImGui::TextDisabled("v0.1.0  |  SDL3 + Dear ImGui  |  MIT License");
+    ImGui::TextWrapped("%s", tr("about.logs"));
+    ImGui::Spacing();
+    ImGui::TextDisabled("RiverRaidDefinitiveHDPC v%s  |  Gustavo \"Spring\" Melo (Spring Code)  |  MIT License", RR_VERSION);
 }
 
 void settingsTabs(App& app) {

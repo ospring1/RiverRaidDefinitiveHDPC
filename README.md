@@ -6,7 +6,7 @@
 
 Unofficial native Windows port of River Raid (Atari 2600, 1982): any resolution and refresh rate, display and CRT
 options, simultaneous **2-player co-op**, remappable keyboard/mouse/controller per player, save states and a PC
-launcher. Version **0.9 (beta)**.
+launcher. Version **1.0**.
 
 Built on its own from-scratch Atari 2600 core (6507 CPU, TIA, RIOT), keeping the original game logic intact: the
 co-op layer runs on top of the original program without changing it.
@@ -47,7 +47,8 @@ co-op layer runs on top of the original program without changing it.
    ├── game\                  (your River Raid ROM, any name)
    ├── mods\
    ├── texture\
-   └── save\                  (save states, screenshots)
+   ├── save\                  (save states, screenshots)
+   └── logs\                  (created on first run: session logs for bug reports)
    ```
 3. Run `RiverRaidLauncher.exe` and press **Play**. You can also drag and drop the ROM onto the window.
 
@@ -91,8 +92,11 @@ Full list, progress log and plans (in Portuguese): [docs/ROADMAP.md](docs/ROADMA
 
 ## Reporting bugs
 
-Open an issue with what you were doing, the game mode, your settings (resolution, frame rate, fullscreen) and, if
-possible, a save state (`save` folder) and a screenshot (F12).
+Open an issue with what you were doing and the game mode, and attach the newest log from the `logs` folder
+(`riverraid_YYYY-MM-DD_HH-MM-SS.log`): it lists the version, your GPU, display, ROM checksum and settings, and the
+events of the session. If the game closes with an error it also writes a `.dmp` file with the same name: attach
+both. The last 10 sessions are kept; **Settings > About > logs/** opens the folder. A save state (`save` folder) and
+a screenshot (F12) help too.
 
 ## Building from source
 

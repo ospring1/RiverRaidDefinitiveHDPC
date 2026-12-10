@@ -220,7 +220,12 @@ constexpr Entry kStrings[] = {
      "Atari 2600 core, adding modern display options, remappable controls, save states and co-op.",
      "Este launcher não contém dados do jogo. Ele roda o seu próprio dump do cartucho River Raid em um núcleo "
      "fiel de Atari 2600, adicionando opções modernas de vídeo, controles remapeáveis, save states e co-op."},
-    {"about.folders", "Folders: game/ (ROM), mods/, texture/, save/", "Pastas: game/ (ROM), mods/, texture/, save/"},
+    {"about.folders", "Folders: game/ (ROM), mods/, texture/, save/, logs/", "Pastas: game/ (ROM), mods/, texture/, save/, logs/"},
+    {"about.logs",
+     "Reporting a bug? Attach the newest file from the logs/ folder (and the .dmp file if the game closed with an "
+     "error). The last 10 sessions are kept.",
+     "Vai reportar um bug? Anexe o arquivo mais recente da pasta logs/ (e o arquivo .dmp, se o jogo fechou com "
+     "erro). As últimas 10 sessões ficam guardadas."},
 };
 
 std::string g_lang = "en";

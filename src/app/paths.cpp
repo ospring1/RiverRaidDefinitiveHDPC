@@ -25,7 +25,7 @@ Paths Paths::init() {
     p.states = p.save / "states";
     p.screenshots = p.save / "screenshots";
     p.config = p.base / "riverraid.ini";
-    p.log = p.base / "riverraid.log";
+    p.log = p.base / "logs";
     std::error_code ec;
     for (const auto& d : {p.game, p.mods, p.texture, p.save, p.states, p.screenshots})
         std::filesystem::create_directories(d, ec);
