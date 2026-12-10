@@ -24,12 +24,13 @@ constexpr uint16_t kHitCheckPc = 0x06B3;  // where the ROM reads kHitIdx after t
 
 constexpr int kIdPlane = 4, kIdBridge = 8, kIdFuel = 10;
 constexpr int kBlocks = 6;
+constexpr int kHudTop = 201;           // first frame row of the status bar
 constexpr int kJetWidth = 8;
 constexpr int kMissileSpeed = 6;       // rows per frame, same as the ROM's missile
 constexpr int kMissileLen = 6;
 
 // RGBA (R in the low byte), our own colours for player 2.
-constexpr uint32_t kP2Color = 0xFFD278FFu;     // pink
+constexpr uint32_t kP2Color = 0xFF14FF39u;     // fluorescent green (57, 255, 20)
 constexpr uint32_t kFireA = 0xFF28A0FFu;       // orange
 constexpr uint32_t kFireB = 0xFF5AF0FFu;       // yellow
 
@@ -93,10 +94,11 @@ void Coop::preFrame(PlayerPort& romPort, const PlayerPort& p2) {
 }
 
 void Coop::captureSprite(const Atari2600& vcs) {
-    if (spriteH_ > 0 || romLeftRight_) return;  // capture the level (not banking) shape once
+    if (romLeftRight_) return;  // only the level (not banking) shape
     const Tia& t = vcs.tia;
     int top = -1, bottom = -1, minX = 160, maxX = -1, count = 0;
-    for (int y = 140; y < std::min(t.frameLines, 215); ++y)
+    // Play area only: the status bar below also uses player 0 (fuel gauge).
+    for (int y = 140; y < std::min(t.frameLines, kHudTop); ++y)
         for (int x = 0; x < Tia::kWidth; ++x)
             if (t.frameLayers[y * Tia::kWidth + x] & L_P0) {
                 if (top < 0) top = y;
@@ -107,6 +109,8 @@ void Coop::captureSprite(const Atari2600& vcs) {
             }
     const int h = bottom - top + 1;
     if (top < 0 || count < 20 || h < 8 || h > int(sprite_.size()) || maxX - minX >= kJetWidth) return;
+    // While the game scrolls in, the jet can be clipped: keep the tallest (complete) shape.
+    if (h <= spriteH_) return;
     for (int r = 0; r < h; ++r) {
         uint8_t bits = 0;
         for (int c = 0; c < kJetWidth; ++c)
@@ -115,7 +119,36 @@ void Coop::captureSprite(const Atari2600& vcs) {
         sprite_[size_t(r)] = bits;
     }
     spriteH_ = h;
+    spriteW_ = maxX - minX + 1;
     jetTop_ = top;
+}
+
+void Coop::parkSymmetric(Atari2600& vcs) {
+    // Before take-off both jets sit side by side, centred on the river.
+    const Tia& t = vcs.tia;
+    const int row = jetTop_ + spriteH_ / 2;
+    if (row <= 0 || row >= t.frameLines) return;
+    const int start = std::clamp(int(vcs.ram(kPlayerX)) + 4, 0, Tia::kWidth - 1);
+    auto bank = [&](int x) { return (t.frameLayers[row * Tia::kWidth + x] & L_PF) != 0; };
+    if (bank(start)) return;
+    int l = start, r = start;
+    while (l > 8 && !bank(l - 1)) --l;
+    while (r < Tia::kWidth - 1 && !bank(r + 1)) ++r;
+    const int w = spriteH_ ? spriteW_ : 7;
+    const int gap = 4;
+    const int centre2 = l + r + 1;                    // twice the river centre
+    const int p1Left = (centre2 - gap) / 2 - w;
+    const int p2Left = (centre2 + gap + 1) / 2;
+    if (p1Left < l || p2Left + w - 1 > r) return;     // too narrow: keep the defaults
+    vcs.setRam(kPlayerX, uint8_t(p1Left - 1));        // the ROM draws its jet 1 px right of X
+    CoopJet& j = state.p2;
+    j.x = float(p2Left);
+    j.vx = 0;
+    j.missile = false;
+    j.explodeTimer = 0;
+    j.respawnTimer = 0;
+    j.alive = j.lives > 0;
+    j.invulnerable = 0;
 }
 
 void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
@@ -202,7 +235,9 @@ void Coop::postFrame(Atari2600& vcs) {
 
     const bool running = mode == 0;
     captureSprite(vcs);
-    if (running && !state.running) respawnNear(vcs, 90);  // new life / section restart
+    // New life / section restart. If the jets were parked side by side, they
+    // simply take off from there.
+    if (running && !state.running && !state.parked) respawnNear(vcs, 90);
     state.running = running;
     if (!running) {
         j.missile = false;
@@ -211,7 +246,10 @@ void Coop::postFrame(Atari2600& vcs) {
         for (int y = jetTop_; y < std::min(jetTop_ + 14, t.frameLines); ++y)
             for (int x = 0; x < Tia::kWidth; ++x) p0 += (t.frameLayers[y * Tia::kWidth + x] & L_P0) ? 1 : 0;
         state.parked = p0 >= 10 && j.lives > 0;
-        if (state.parked) respawnNear(vcs, 0);
+        if (state.parked) {
+            respawnNear(vcs, 0);   // fallback position (also when the river is narrow)
+            parkSymmetric(vcs);
+        }
         return;
     }
     state.parked = false;

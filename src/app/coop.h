@@ -70,6 +70,7 @@ private:
     void captureSprite(const Atari2600& vcs);
     void crash(Atari2600& vcs);
     void respawnNear(const Atari2600& vcs, int protectFrames);
+    void parkSymmetric(Atari2600& vcs);
     void addLife();
 
     CoopRules rules_ = CoopRules::Off;
@@ -78,6 +79,7 @@ private:
     // Jet sprite captured from the ROM's own jet (rows of an 8-pixel mask).
     std::array<uint8_t, 24> sprite_{};
     int spriteH_ = 0;
+    int spriteW_ = 7;
     int jetTop_ = 183;                    // first frame row of the jet
 };
 

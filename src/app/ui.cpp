@@ -50,18 +50,7 @@ void tabGame(App& app) {
 
     dirty |= check("game.start_directly", app.settings.ui.skipLauncher);
     dirty |= check("game.show_mode_select", g.showModeSelect);
-
-    // Game mode: the same list as the in-game mode menu.
-    const std::string modeId = std::string(tr("game.mode")) + "##mode";
-    const int cur = App::modeIndex(g);
-    if (ImGui::BeginCombo(modeId.c_str(), tr(App::kModeKeys[cur]))) {
-        for (int i = 0; i < App::kNumModes; ++i)
-            if (ImGui::Selectable(tr(App::kModeKeys[i]), cur == i)) app.chooseMode(i);
-        ImGui::BeginDisabled();
-        ImGui::Selectable((std::string(tr("game.mode.escort")) + " " + tr("common.coming_soon")).c_str(), false);
-        ImGui::EndDisabled();
-        ImGui::EndCombo();
-    }
+    // The game mode itself is chosen in the in-game mode menu (or F3 / F4).
     ImGui::TextDisabled("%s", tr("game.mode_hint"));
 
     int d0 = g.difficultyA[0] ? 1 : 0, d1 = g.difficultyA[1] ? 1 : 0;
@@ -614,7 +603,7 @@ void drawCoopHud(App& app) {
         dl->AddText(ImVec2(x, y), col, s);
     };
     box(p1, vp->Pos.x + 16, IM_COL32(255, 225, 80, 255));
-    box(p2, vp->Pos.x + vp->Size.x - ImGui::CalcTextSize(p2).x - 16, IM_COL32(255, 120, 210, 255));
+    box(p2, vp->Pos.x + vp->Size.x - ImGui::CalcTextSize(p2).x - 16, IM_COL32(57, 255, 20, 255));
 }
 
 void drawOverlay(App& app) {

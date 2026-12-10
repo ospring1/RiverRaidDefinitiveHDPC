@@ -128,8 +128,12 @@ Pendente:
   - P1 pilota o jato da ROM; o jato do P2 é simulado pelo launcher e desenhado por cima do frame.
     O sprite é copiado do jato que a própria ROM do usuário desenha (nenhum gráfico no repositório),
     em rosa. A explosão é um efeito procedural próprio.
-  - Os jatos nascem **lado a lado** (P2 à direita do P1, ou à esquerda se a margem estiver perto),
-    também na tela de espera antes da decolagem. Ao renascer, o P2 pisca e fica invulnerável por 2 s.
+  - Na decolagem, os jatos ficam **lado a lado e simétricos** em relação ao centro do rio (o
+    launcher reposiciona o jato da ROM), como no print de referência. O P2 é **verde fluorescente**.
+    Se o P2 morre sozinho, renasce ao lado do P1, pisca e fica invulnerável por 2 s.
+  - O sprite do P2 é capturado da ROM só na área de jogo (a barra de status também usa o mesmo
+    objeto), sempre guardando a forma completa (durante a rolagem inicial o jato aparece cortado).
+  - O seletor de modo saiu do launcher: o modo é escolhido só no menu dentro do jogo (ou F3/F4).
   - Colisões do P2 por software, usando a máscara de camadas por pixel: margem (PF) = morte;
     inimigo/ponte = morte e o inimigo explode; tanque de combustível = reabastece (mesma taxa da
     ROM, com o som original).
