@@ -375,7 +375,9 @@ void App::handleEvents() {
         for (const auto& pl : input.bindings.map)
             for (const auto& act : pl)
                 for (const auto& b : act) mouseAxis = mouseAxis || b.type == Binding::Type::MouseAxis;
-        const bool flying = !menuOpen && focused;
+        // Holding Alt temporarily frees the cursor (like a "focus mode" escape hatch).
+        const bool altHeld = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
+        const bool flying = !menuOpen && focused && !altHeld;
         const bool fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         SDL_SetWindowRelativeMouseMode(window, flying && mouseAxis);
         // In fullscreen keep the pointer inside the game window (multi-monitor setups).

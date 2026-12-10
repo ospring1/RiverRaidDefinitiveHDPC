@@ -68,6 +68,9 @@ Feito em 2026-12-10 (retorno do primeiro teste):
   F4 = 2 jogadores** (reinicia na hora, como o GAME SELECT); contador de FPS no **F10**.
 - ✅ **Input lag:** run-ahead de 1 frame (configurável 0 a 2) e modo de baixa latência
   (`glFinish` após o swap: o driver não enfileira quadros com VSync).
+- ✅ **Cursor no jogo:** fica escondido enquanto se joga (o backend do ImGui reexibia o cursor a
+  cada frame; corrigido). Em tela cheia, o mouse fica preso na janela. O cursor volta ao abrir o
+  menu (F1/Esc) e enquanto **Alt** estiver pressionado.
 - ✅ Checkbox "Iniciar o jogo direto ao abrir o programa (pular o launcher)" na aba Jogo.
 - ✅ A escolha de 1/2 jogadores agora fica salva no `riverraid.ini`.
 - ✅ Migração automática do `riverraid.ini` antigo (`[meta] version = 2`).
