@@ -247,6 +247,8 @@ void App::backToLauncher() {
     screen = Screen::Launcher;
     menuOpen = false;
     SDL_SetWindowRelativeMouseMode(window, false);
+    SDL_SetWindowMouseGrab(window, false);
+    ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
     SDL_ShowCursor();
 }
 
@@ -374,8 +376,19 @@ void App::handleEvents() {
             for (const auto& act : pl)
                 for (const auto& b : act) mouseAxis = mouseAxis || b.type == Binding::Type::MouseAxis;
         const bool flying = !menuOpen && focused;
+        const bool fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         SDL_SetWindowRelativeMouseMode(window, flying && mouseAxis);
-        if (flying) SDL_HideCursor(); else SDL_ShowCursor();
+        // In fullscreen keep the pointer inside the game window (multi-monitor setups).
+        SDL_SetWindowMouseGrab(window, flying && fullscreen);
+        // The ImGui backend re-shows the cursor every frame unless told not to.
+        ImGuiIO& io = ImGui::GetIO();
+        if (flying) {
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse;
+            SDL_HideCursor();
+        } else {
+            io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
+            SDL_ShowCursor();
+        }
     }
 }
 
