@@ -135,8 +135,23 @@ void tabVideo(App& app) {
         dirty = true;
     }
     ImGui::BeginDisabled(v.vsync != VSyncMode::Off);
-    dirty |= sliderI("video.fps_limit", v.fpsLimit, 0, 500);
+    {
+        static const int limits[] = {0, 30, 60, 75, 120, 144, 165, 240, 360};
+        char cur[32];
+        if (v.fpsLimit == 0) std::snprintf(cur, sizeof(cur), "%s", tr("video.unlimited"));
+        else std::snprintf(cur, sizeof(cur), "%d", v.fpsLimit);
+        if (ImGui::BeginCombo((std::string(tr("video.fps_limit")) + "##fps").c_str(), cur)) {
+            for (int l : limits) {
+                char label[32];
+                if (l == 0) std::snprintf(label, sizeof(label), "%s", tr("video.unlimited"));
+                else std::snprintf(label, sizeof(label), "%d", l);
+                if (ImGui::Selectable(label, v.fpsLimit == l)) { v.fpsLimit = l; dirty = true; }
+            }
+            ImGui::EndCombo();
+        }
+    }
     ImGui::EndDisabled();
+    if (v.vsync != VSyncMode::Off) ImGui::TextDisabled("%s", tr("video.fps_limit_vsync"));
     dirty |= check("video.show_fps", v.showFps);
 
     sectionTitle("video.section_latency");
@@ -154,6 +169,41 @@ void tabVideo(App& app) {
 void tabGraphics(App& app) {
     auto& v = app.settings.video;
     bool dirty = false, palette = false;
+
+    // Presets: one click to the original look or a modern one; every option
+    // below stays individually adjustable afterwards.
+    sectionTitle("video.section_presets");
+    auto resetPicture = [&] {
+        v.brightness = v.contrast = v.saturation = v.gamma = 1.0f;
+        const VideoSettings def;
+        v.paletteHue = def.paletteHue;
+        v.paletteSaturation = def.paletteSaturation;
+        v.integerScale = false;
+    };
+    if (ImGui::Button(tr("video.preset_original"))) {
+        resetPicture();
+        v.aspect = AspectMode::Tv4x3; v.filter = ScaleFilter::Nearest; v.crt = CrtMode::Off;
+        v.antiAlias = AntiAlias::Off; v.hideHmoveBars = false;
+        palette = dirty = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_original_tip"));
+    ImGui::SameLine();
+    if (ImGui::Button(tr("video.preset_modern"))) {
+        resetPicture();
+        v.aspect = AspectMode::Widescreen; v.filter = ScaleFilter::SharpBilinear; v.crt = CrtMode::Off;
+        v.antiAlias = AntiAlias::Fxaa; v.hideHmoveBars = true;
+        palette = dirty = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_modern_tip"));
+    ImGui::SameLine();
+    if (ImGui::Button(tr("video.preset_crt"))) {
+        resetPicture();
+        v.aspect = AspectMode::Tv4x3; v.filter = ScaleFilter::SharpBilinear; v.crt = CrtMode::Crt;
+        v.scanlines = 0.35f; v.curvature = 0.08f; v.vignette = 0.25f; v.maskStrength = 0.15f;
+        v.antiAlias = AntiAlias::Off; v.hideHmoveBars = true;
+        palette = dirty = true;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.preset_crt_tip"));
 
     sectionTitle("video.section_image");
     // Enhanced HD renderer is on the roadmap; Original is the accurate TIA output.
@@ -185,8 +235,9 @@ void tabGraphics(App& app) {
         dirty |= sliderF("video.mask", v.maskStrength, 0.0f, 0.5f);
     }
 
-    ImGui::BeginDisabled(v.renderMode != RenderMode::Enhanced);
     dirty |= enumCombo("video.anti_alias", v.antiAlias, {"common.off", "FXAA"});
+
+    ImGui::BeginDisabled(v.renderMode != RenderMode::Enhanced);
     {
         const int opts[] = {0, 2, 4, 8};
         int idx = int(std::find(std::begin(opts), std::end(opts), v.msaa) - std::begin(opts));

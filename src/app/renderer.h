@@ -24,8 +24,13 @@ public:
 
 private:
     Rect computeRect(int fbW, int fbH, const VideoSettings& v) const;
+    bool ensureTarget(int w, int h);
 
     unsigned program_ = 0, vao_ = 0, tex_ = 0;
+    // FXAA: the scaled picture is rendered into an offscreen target first.
+    unsigned fxaaProgram_ = 0, fbo_ = 0, fboTex_ = 0;
+    int fboW_ = 0, fboH_ = 0;
+    int fxaaTex_ = -1, fxaaTexel_ = -1;
     int texW_ = 0, texH_ = 0;
     Rect rect_{};
     struct {

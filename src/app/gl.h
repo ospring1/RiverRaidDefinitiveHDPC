@@ -47,6 +47,11 @@ typedef void(APIENTRY* RR_Finish)(void);
     X(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
     X(PFNGLDELETEVERTEXARRAYSPROC, DeleteVertexArrays) \
     X(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
+    X(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) \
+    X(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) \
+    X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) \
+    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) \
+    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) \
     X(RR_GenTextures, GenTextures) \
     X(RR_DeleteTextures, DeleteTextures) \
     X(RR_BindTexture, BindTexture) \

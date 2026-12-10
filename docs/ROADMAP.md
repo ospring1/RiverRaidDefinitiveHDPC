@@ -71,6 +71,25 @@ Feito em 2026-12-10 (retorno do primeiro teste):
 - ✅ Checkbox "Iniciar o jogo direto ao abrir o programa (pular o launcher)" na aba Jogo.
 - ✅ A escolha de 1/2 jogadores agora fica salva no `riverraid.ini`.
 - ✅ Migração automática do `riverraid.ini` antigo (`[meta] version = 2`).
+- ✅ **Princípio do projeto:** a experiência original sempre fica disponível e toda melhoria é
+  opcional. Presets na aba Graphics:
+  - **Original (4:3)**: 4:3, pixels nítidos (vizinho mais próximo), barras HMOVE visíveis, sem
+    efeitos;
+  - **Moderno (Widescreen)**: preenche a tela, bilinear nítido, FXAA;
+  - **CRT Retrô**: 4:3, scanlines, curvatura, máscara.
+  Depois de aplicar um preset, cada opção continua ajustável à mão.
+- ✅ **FXAA** disponível no renderizador Original (passe de pós-processamento com framebuffer
+  intermediário).
+- ✅ Limite de FPS em lista: ilimitado, 30, 60, 75, 120, 144, 165, 240 e 360 (vale com VSync
+  desligado; com VSync ligado acompanha o monitor).
+- Opções de vídeo disponíveis hoje: modo de tela (janela, sem bordas, exclusiva), resolução,
+  taxa de atualização (Hz) na exclusiva, VSync (desligado, ligado, adaptativo), limite de FPS,
+  mostrar FPS, filtro de textura (vizinho, bilinear nítido, bilinear), proporção (4:3, pixel
+  perfeito, esticar, widescreen), escala inteira, anti-aliasing (FXAA), efeitos CRT, cor
+  (brilho, contraste, saturação, gama, matiz e saturação da paleta), barras HMOVE, run-ahead e
+  baixa latência.
+- ⏳ MSAA, interpolação de quadros acima de 60 Hz e texturas HD dependem do renderizador HD
+  (fase 4). As opções já aparecem desativadas no menu.
 
 Pendente:
 

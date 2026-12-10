@@ -83,6 +83,36 @@ void main() {
 }
 )";
 
+// Lightweight FXAA-style edge smoothing: detect luma edges in a 3x3
+// neighbourhood and blend along the edge direction.
+const char* kFxaaFS = R"(#version 330 core
+in vec2 vUV;
+out vec4 oColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec2 uv = vec2(vUV.x, 1.0 - vUV.y);  // offscreen target is stored bottom-up
+    vec3 cM  = texture(uTex, uv).rgb;
+    vec3 cNW = texture(uTex, uv + vec2(-1.0, -1.0) * uTexel).rgb;
+    vec3 cNE = texture(uTex, uv + vec2( 1.0, -1.0) * uTexel).rgb;
+    vec3 cSW = texture(uTex, uv + vec2(-1.0,  1.0) * uTexel).rgb;
+    vec3 cSE = texture(uTex, uv + vec2( 1.0,  1.0) * uTexel).rgb;
+    float lM = luma(cM), lNW = luma(cNW), lNE = luma(cNE), lSW = luma(cSW), lSE = luma(cSE);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.125)) { oColor = vec4(cM, 1.0); return; }
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+    float scale = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * scale, vec2(-8.0), vec2(8.0)) * uTexel;
+    vec3 a = 0.5 * (texture(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uTex, uv - dir * 0.5).rgb + texture(uTex, uv + dir * 0.5).rgb);
+    float lB = luma(b);
+    oColor = vec4((lB < lMin || lB > lMax) ? a : b, 1.0);
+}
+)";
+
 unsigned compile(unsigned type, const char* src) {
     const unsigned s = gl::CreateShader(type);
     gl::ShaderSource(s, 1, &src, nullptr);
@@ -96,24 +126,36 @@ unsigned compile(unsigned type, const char* src) {
     }
     return s;
 }
-} // namespace
 
-bool Renderer::init() {
-    const unsigned vs = compile(GL_VERTEX_SHADER, kVS);
-    const unsigned fs = compile(GL_FRAGMENT_SHADER, kFS);
-    program_ = gl::CreateProgram();
-    gl::AttachShader(program_, vs);
-    gl::AttachShader(program_, fs);
-    gl::LinkProgram(program_);
+unsigned link(const char* vsSrc, const char* fsSrc) {
+    const unsigned vs = compile(GL_VERTEX_SHADER, vsSrc);
+    const unsigned fs = compile(GL_FRAGMENT_SHADER, fsSrc);
+    const unsigned p = gl::CreateProgram();
+    gl::AttachShader(p, vs);
+    gl::AttachShader(p, fs);
+    gl::LinkProgram(p);
     gl::DeleteShader(vs);
     gl::DeleteShader(fs);
     int ok = 0;
-    gl::GetProgramiv(program_, GL_LINK_STATUS, &ok);
+    gl::GetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok) {
         char log[2048];
-        gl::GetProgramInfoLog(program_, sizeof(log), nullptr, log);
+        gl::GetProgramInfoLog(p, sizeof(log), nullptr, log);
         SDL_Log("Shader link error: %s", log);
-        return false;
+        gl::DeleteProgram(p);
+        return 0;
+    }
+    return p;
+}
+} // namespace
+
+bool Renderer::init() {
+    program_ = link(kVS, kFS);
+    fxaaProgram_ = link(kVS, kFxaaFS);
+    if (!program_) return false;
+    if (fxaaProgram_) {
+        fxaaTex_ = gl::GetUniformLocation(fxaaProgram_, "uTex");
+        fxaaTexel_ = gl::GetUniformLocation(fxaaProgram_, "uTexel");
     }
     auto loc = [&](const char* n) { return gl::GetUniformLocation(program_, n); };
     u_ = {loc("uTex"), loc("uTexSize"), loc("uOutSize"), loc("uFilter"), loc("uCrt"), loc("uScan"),
@@ -128,7 +170,32 @@ bool Renderer::init() {
     return true;
 }
 
+bool Renderer::ensureTarget(int w, int h) {
+    if (fbo_ && w == fboW_ && h == fboH_) return true;
+    if (!fbo_) {
+        gl::GenFramebuffers(1, &fbo_);
+        gl::GenTextures(1, &fboTex_);
+    }
+    gl::BindTexture(GL_TEXTURE_2D, fboTex_);
+    gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl::BindFramebuffer(GL_FRAMEBUFFER, fbo_);
+    gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboTex_, 0);
+    const bool ok = gl::CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
+    fboW_ = w;
+    fboH_ = h;
+    return ok;
+}
+
 void Renderer::shutdown() {
+    if (fboTex_) gl::DeleteTextures(1, &fboTex_);
+    if (fbo_) gl::DeleteFramebuffers(1, &fbo_);
+    if (fxaaProgram_) gl::DeleteProgram(fxaaProgram_);
+    fboTex_ = fbo_ = fxaaProgram_ = 0;
     if (tex_) gl::DeleteTextures(1, &tex_);
     if (vao_) gl::DeleteVertexArrays(1, &vao_);
     if (program_) gl::DeleteProgram(program_);
@@ -185,8 +252,15 @@ void Renderer::draw(int fbW, int fbH, const VideoSettings& v) {
     gl::Clear(GL_COLOR_BUFFER_BIT);
     if (!texW_) return;
     rect_ = computeRect(fbW, fbH, v);
-    // GL viewport origin is bottom-left.
-    gl::Viewport(rect_.x, fbH - rect_.y - rect_.h, rect_.w, rect_.h);
+    const bool fxaa = v.antiAlias == AntiAlias::Fxaa && fxaaProgram_ && rect_.w > 0 && rect_.h > 0 &&
+                      ensureTarget(rect_.w, rect_.h);
+    if (fxaa) {
+        gl::BindFramebuffer(GL_FRAMEBUFFER, fbo_);
+        gl::Viewport(0, 0, rect_.w, rect_.h);
+    } else {
+        // GL viewport origin is bottom-left.
+        gl::Viewport(rect_.x, fbH - rect_.y - rect_.h, rect_.w, rect_.h);
+    }
     gl::UseProgram(program_);
     gl::ActiveTexture(GL_TEXTURE0);
     gl::BindTexture(GL_TEXTURE_2D, tex_);
@@ -205,6 +279,16 @@ void Renderer::draw(int fbW, int fbH, const VideoSettings& v) {
     gl::Uniform1f(u_.gamma, std::max(0.1f, v.gamma));
     gl::BindVertexArray(vao_);
     gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    if (fxaa) {
+        gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl::Viewport(rect_.x, fbH - rect_.y - rect_.h, rect_.w, rect_.h);
+        gl::UseProgram(fxaaProgram_);
+        gl::BindTexture(GL_TEXTURE_2D, fboTex_);
+        gl::Uniform1i(fxaaTex_, 0);
+        gl::Uniform2f(fxaaTexel_, 1.0f / rect_.w, 1.0f / rect_.h);
+        gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
     gl::BindVertexArray(0);
     gl::UseProgram(0);
     gl::Viewport(0, 0, fbW, fbH);
