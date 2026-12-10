@@ -11,6 +11,7 @@
 
 #include "gl.h"
 #include "i18n.h"
+#include "icon_data.h"
 #include "ui.h"
 #include "util/png_write.h"
 
@@ -35,6 +36,12 @@ bool App::initWindow() {
     if (!window) {
         SDL_Log("Window: %s", SDL_GetError());
         return false;
+    }
+    // Window / taskbar icon (the project badge, embedded at build time).
+    if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kIconSize, kIconSize, SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<uint8_t*>(kIconRgba), kIconSize * 4)) {
+        SDL_SetWindowIcon(window, icon);
+        SDL_DestroySurface(icon);
     }
     gl_ = SDL_GL_CreateContext(window);
     if (!gl_ || !gl::load()) {

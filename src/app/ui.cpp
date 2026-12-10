@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "app.h"
+#include "gl.h"
 #include "i18n.h"
+#include "icon_data.h"
 
 namespace rr::ui {
 
@@ -484,6 +486,22 @@ void drawLauncher(App& app) {
     ImGui::SetNextWindowSize(size);
     ImGui::Begin("##launcher", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
+    // Header: the project badge next to the title.
+    static GLuint iconTex = 0;
+    if (!iconTex) {
+        gl::GenTextures(1, &iconTex);
+        gl::BindTexture(GL_TEXTURE_2D, iconTex);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kIconSize, kIconSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, kIconRgba);
+    }
+    const float iconPx = 96.0f * app.settings.ui.uiScale;
+    ImGui::Image(ImTextureRef(ImTextureID(iconTex)), ImVec2(iconPx, iconPx));
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + iconPx * 0.5f - ImGui::GetFontSize());
     ImGui::SetWindowFontScale(1.8f);
     ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "%s", tr("app.title"));
     ImGui::SetWindowFontScale(1.0f);

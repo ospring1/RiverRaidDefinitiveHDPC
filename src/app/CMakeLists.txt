@@ -12,6 +12,9 @@ add_executable(RiverRaidLauncher WIN32
   paths.cpp
   gl.cpp
 )
+if(WIN32)
+  target_sources(RiverRaidLauncher PRIVATE app.rc)
+endif()
 target_include_directories(RiverRaidLauncher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(RiverRaidLauncher PRIVATE rr_core rr_imgui SDL3::SDL3-static)
 
