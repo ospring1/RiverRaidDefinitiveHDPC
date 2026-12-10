@@ -80,6 +80,7 @@ private:
     std::array<uint8_t, 24> sprite_{};
     int spriteH_ = 0;
     int spriteW_ = 7;
+    int p2Slot_ = -1;                     // player 2's fixed take-off / respawn X
     int jetTop_ = 183;                    // first frame row of the jet
 };
 

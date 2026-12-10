@@ -141,6 +141,7 @@ void Coop::parkSymmetric(Atari2600& vcs) {
     const int p2Left = (centre2 + gap + 1) / 2;
     if (p1Left < l || p2Left + w - 1 > r) return;     // too narrow: keep the defaults
     vcs.setRam(kPlayerX, uint8_t(p1Left - 1));        // the ROM draws its jet 1 px right of X
+    p2Slot_ = p2Left;
     CoopJet& j = state.p2;
     j.x = float(p2Left);
     j.vx = 0;
@@ -179,9 +180,13 @@ void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
         }
         return true;
     };
+    // Player 2's fixed slot (from the take-off position) when it is clear;
+    // otherwise the nearest clear spot beside player 1 (islands, narrow river).
     int spawn = p1;
-    for (int dx : {12, 10, -12, -10, 16, -16})
-        if (freeAt(p1 + dx)) { spawn = p1 + dx; break; }
+    if (p2Slot_ >= 0 && freeAt(p2Slot_)) spawn = p2Slot_;
+    else
+        for (int dx : {12, 10, -12, -10, 16, -16, 24, -24})
+            if (freeAt(p1 + dx)) { spawn = p1 + dx; break; }
     j.x = std::clamp(float(spawn), 0.0f, float(Tia::kWidth - kJetWidth));
     j.vx = 0;
     j.missile = false;
