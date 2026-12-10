@@ -140,7 +140,8 @@ Technical notes: [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## License
 
-The code of RiverRaidDefinitiveHDPC is provided under the MIT License (see [LICENSE](LICENSE)).
+Copyright (c) 2026 Gustavo "Spring" Melo (Spring Code). The code of RiverRaidDefinitiveHDPC is provided under the
+MIT License with an attribution notice (see [LICENSE](LICENSE)).
 
 ### Attribution
 

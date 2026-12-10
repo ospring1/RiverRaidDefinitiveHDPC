@@ -36,6 +36,17 @@ Settings, save states and screenshots stay next to the executable
 Configuracoes, save states e capturas ficam ao lado do executavel
 (riverraid.ini e a pasta "save").
 
+CREDITS / CREDITOS
+------------------
+Created by Gustavo "Spring" Melo (Spring Code).
+If you share, modify, fork or build upon this project (code, builds,
+videos, mods), you must credit Gustavo "Spring" Melo (Spring Code) and
+link to the original repository. See LICENSE.txt.
+Criado por Gustavo "Spring" Melo (Spring Code). Quem divulgar,
+modificar ou fizer fork deste projeto precisa dar os creditos a
+Gustavo "Spring" Melo (Spring Code) e colocar o link do repositorio
+original.
+
 BUG REPORTS / REPORTAR BUGS
 ---------------------------
 Attach the newest file from the "logs" folder (and the .dmp file
