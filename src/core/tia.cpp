@@ -170,10 +170,12 @@ void Tia::endFrame() {
     frameLines = scanline < kMaxLines ? scanline : kMaxLines;
     frameColor = color_;
     frameLayers = layers_;
+    frameLineTag = lineTag_;
     frameReady = true;
     ++frameCount;
     color_.fill(0);
     layers_.fill(L_BLANK);
+    lineTag_.fill(0xFF);
     scanline = 0;
 }
 

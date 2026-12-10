@@ -114,7 +114,52 @@ Pendente:
 - ⏳ CI no GitHub Actions (Windows + Linux) rodando o `rr_headless` sem ROM, ou só compilando.
 - ⏳ Pacote de release (zip com exe + pastas vazias + READMEs).
 
-## Fase 3: Co-op ⏳
+## Fase 3: Co-op 🔄
+
+### Feito (2026-12-10)
+- ✅ **Menu de modos** sobre o jogo: painel preto com 50% de opacidade e o jogo rodando ao fundo.
+  Opções: 1 Jogador, 2 Jogadores (alternado, original), 2 Jogadores Co-op: Equipe, 2 Jogadores
+  Co-op: Rivais, Configurações e Voltar ao Launcher. Navega com WASD/setas/controle e confirma
+  com Espaço/Enter/A (o mouse também funciona). Escolher um modo reinicia o jogo nele.
+  - Abre ao iniciar o jogo (opção "Mostrar o menu de modos ao iniciar" na aba Jogo) e pelo
+    botão **Trocar Modo** no menu de pausa. A aba Jogo tem o mesmo seletor; F3/F4 continuam
+    valendo.
+- ✅ **Co-op simultâneo nativo** (`src/app/coop.*`), em cima da ROM sem modificá-la:
+  - P1 pilota o jato da ROM; o jato do P2 é simulado pelo launcher e desenhado por cima do frame.
+    O sprite é copiado do jato que a própria ROM do usuário desenha (nenhum gráfico no repositório),
+    em rosa. A explosão é um efeito procedural próprio.
+  - Os jatos nascem **lado a lado** (P2 à direita do P1, ou à esquerda se a margem estiver perto),
+    também na tela de espera antes da decolagem. Ao renascer, o P2 pisca e fica invulnerável por 2 s.
+  - Colisões do P2 por software, usando a máscara de camadas por pixel: margem (PF) = morte;
+    inimigo/ponte = morte e o inimigo explode; tanque de combustível = reabastece (mesma taxa da
+    ROM, com o som original).
+  - Tiro do P2: o acerto é injetado no byte de acerto da ROM (`$E2`) no ponto em que a ROM o lê
+    (`$F6B3`). Assim, explosão, som e pontuação são os originais, e os pontos vão para quem acertou.
+  - Velocidade compartilhada: qualquer um acelera; só desacelera se ninguém estiver acelerando.
+  - Combustível compartilhado (o da ROM). P2 tem vidas próprias (3); P1 usa as vidas da ROM.
+  - **Equipe**: a cada 10.000 pontos do time, o P2 ganha uma vida (o P1 já ganha pela ROM).
+    **Rivais**: o P2 ganha vida a cada 10.000 dos próprios pontos.
+  - HUD nos cantos inferiores: placar e vidas de cada jogador.
+  - Compatível com run-ahead (o estado do co-op volta junto no rollback) e com save state (o P2
+    reentra protegido depois do F8).
+- ✅ Teclado: P1 = WASD + Espaço (ou mouse), P2 = setas + Ctrl direito (ou numpad). Fora do co-op
+  os dois conjuntos controlam o jato. Cada jogador escolhe o seu controle na aba Controles, com
+  aviso quando os dois usam o mesmo. O `riverraid.ini` migra para a versão 3, e os comandos de
+  jogador voltam ao novo padrão.
+- ✅ Testes automáticos: `--smoke-test N --mode M --bot-p2` (um "robô" pilota o P2). No teste, o P2
+  marcou pontos que foram atribuídos a ele, e o placar do time bateu com o da ROM.
+
+### Pendente
+- ⏳ Medidor de combustível separado por jogador (como no print de referência), se quisermos o modo
+  "Rivais" mais fiel.
+- ⏳ Quando o P1 perde a última vida, a ROM encerra o jogo mesmo que o P2 ainda tenha vidas.
+- ⏳ O jato do P2 não inclina ao virar (usa só o sprite reto).
+- ⏳ Míssil do P2 em linha reta (o da ROM é guiado na dificuldade B).
+- ⏳ Modo Escolta (1 jogador): definir as regras.
+- ⏳ O save state não grava o estado do P2 (placar e vidas do P2 voltam aos do momento do F8 só
+  em parte).
+
+### Plano original
 
 Modos inspirados no print de referência (2 jatos lado a lado, 2 medidores de combustível, vidas
 separadas):

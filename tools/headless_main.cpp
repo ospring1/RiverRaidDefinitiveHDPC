@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
     Atari2600 vcs;
     vcs.loadRom(rom.data4k);
     vcs.powerOn();
+    vcs.setLineTagAddress(0xDE);  // River Raid kernel block counter (for --layers)
     const auto pal = makeNtscPalette();
 
     auto dump = [&](const std::string& path) {
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) != "--layers" || i + 2 >= argc) continue;
         const int from = std::atoi(argv[i + 1]), to = std::atoi(argv[i + 2]);
         for (int ln = from; ln <= to && ln < vcs.tia.frameLines; ++ln) {
-            std::printf("%3d ", ln);
+            std::printf("%3d %02X ", ln, vcs.tia.frameLineTag[ln]);
             for (int xx = 0; xx < 160; ++xx) {
                 const uint8_t l = vcs.tia.frameLayers[ln * 160 + xx];
                 char c = '.';

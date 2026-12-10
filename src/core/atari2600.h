@@ -31,6 +31,8 @@ public:
     using Hook = std::function<void(Atari2600&)>;
     void addHook(uint16_t romAddr, Hook h) { hooks_[romAddr & 0x0FFF].push_back(std::move(h)); }
     void clearHooks() { hooks_.clear(); }
+    // Samples RAM[zp] into Tia::frameLineTag for every scanline (0 = off).
+    void setLineTagAddress(uint8_t zp) { lineTagZp_ = zp; }
 
     // Direct RAM helpers (addresses $80..$FF).
     uint8_t ram(uint8_t zp) const { return riot.ram[zp & 0x7F]; }
@@ -52,6 +54,7 @@ private:
 
     std::array<uint8_t, 4096> rom_{};
     uint8_t lastBus_ = 0;
+    uint8_t lineTagZp_ = 0;
     std::unordered_map<uint16_t, std::vector<Hook>> hooks_;
 };
 

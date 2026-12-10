@@ -45,6 +45,10 @@ public:
     std::array<uint8_t, kWidth * kMaxLines> frameColor{};
     std::array<uint8_t, kWidth * kMaxLines> frameLayers{};
     int frameLines = 0;
+    // Per-scanline tag (a RAM byte sampled by the machine while the line is
+    // drawn, e.g. the ROM's kernel block counter). 0xFF = not sampled.
+    std::array<uint8_t, kMaxLines> frameLineTag{};
+    void tagLine(uint8_t v) { if (scanline < kMaxLines) lineTag_[scanline] = v; }
     bool frameReady = false;
     uint64_t frameCount = 0;
 
@@ -74,6 +78,7 @@ private:
 
     std::array<uint8_t, kWidth * kMaxLines> color_{};
     std::array<uint8_t, kWidth * kMaxLines> layers_{};
+    std::array<uint8_t, kMaxLines> lineTag_{};
 
     uint8_t vsync_ = 0, vblank_ = 0;
     uint8_t nusiz_[2] = {}, colup_[2] = {}, colupf_ = 0, colubk_ = 0, ctrlpf_ = 0;

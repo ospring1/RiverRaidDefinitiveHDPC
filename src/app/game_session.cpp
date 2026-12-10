@@ -13,22 +13,33 @@ constexpr uint8_t kGameVariation = 0x80;  // 0 = one player, 1 = two players
 constexpr double kCpuHz = 3579545.0 / 3.0;
 } // namespace
 
-bool GameSession::start(const RomInfo& rom, int players) {
+bool GameSession::start(const RomInfo& rom, int players, CoopRules coop, bool autoStart) {
     if (rom.data4k.size() != 4096) return false;
     rom_ = rom;
     players_ = std::clamp(players, 1, 2);
     vcs_ = std::make_unique<Atari2600>();
     vcs_->loadRom(rom.data4k);
     vcs_->powerOn();
+    coop_.setRules(CoopRules::Off);
+    coop_.attach(*vcs_);
     cropTop_ = -1;
     pendingStart_ = 0;
     lastCycles_ = 0;
-    // Let the ROM boot, then select the number of players and press RESET.
+    // Let the ROM boot, then select the mode and press RESET.
     for (int i = 0; i < 10; ++i) vcs_->runFrame();
-    vcs_->setRam(kGameVariation, uint8_t(players_ - 1));
-    pendingStart_ = 4;
+    if (autoStart) begin(players, coop);
     vcs_->tia.audioOut.clear();
     return true;
+}
+
+void GameSession::begin(int players, CoopRules coop) {
+    // Co-op runs on the ROM's one-player game; player 2 is our own layer.
+    players_ = coop != CoopRules::Off ? 1 : std::clamp(players, 1, 2);
+    coop_.setRules(coop);
+    coop_.reset();
+    if (!vcs_) return;
+    vcs_->setRam(kGameVariation, uint8_t(players_ - 1));
+    pendingStart_ = 4;
 }
 
 void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
@@ -40,8 +51,10 @@ void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
         if (p.down) swcha &= uint8_t(~(0x20 >> shift));
         if (p.up) swcha &= uint8_t(~(0x10 >> shift));
     };
-    port(in.port[0], 0);
-    port(in.port[1], 4);
+    PlayerPort romP1 = in.port[0];
+    if (coop_.active()) coop_.preFrame(romP1, in.port[1]);
+    port(romP1, 0);
+    if (!coop_.active()) port(in.port[1], 4);
 
     uint8_t swchb = 0x34;  // unused bits read as 1 on most consoles
     bool reset = in.reset;
@@ -58,9 +71,10 @@ void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
 
     vcs_->riot.swcha = swcha;
     vcs_->riot.swchb = swchb;
-    vcs_->tia.fire[0] = in.port[0].fire;
-    vcs_->tia.fire[1] = in.port[1].fire;
+    vcs_->tia.fire[0] = romP1.fire;
+    vcs_->tia.fire[1] = coop_.active() ? false : in.port[1].fire;
     vcs_->runFrame();
+    coop_.postFrame(*vcs_);
 
     const uint64_t c = vcs_->cycles - lastCycles_;
     lastCycles_ = vcs_->cycles;
@@ -71,19 +85,18 @@ void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
         // frame, then roll back to the real timeline.
         std::vector<uint8_t> audio = std::move(vcs_->tia.audioOut);
         const std::vector<uint8_t> state = vcs_->saveState();
+        const CoopState coopState = coop_.state;  // the ROM hook may touch it
         for (int i = 0; i < runAhead; ++i) vcs_->runFrame();
         convertFrame();
         vcs_->loadState(state);
+        coop_.state = coopState;
         vcs_->tia.audioOut = std::move(audio);
     } else {
         convertFrame();
     }
 }
 
-void GameSession::selectPlayers(int players) {
-    players_ = std::clamp(players, 1, 2);
-    if (vcs_) pendingStart_ = 4;
-}
+void GameSession::selectPlayers(int players) { begin(players, CoopRules::Off); }
 
 void GameSession::convertFrame() {
     const Tia& t = vcs_->tia;
@@ -143,6 +156,7 @@ void GameSession::convertFrame() {
             std::fill(row + ext + Tia::kWidth, row + w, right);
         }
     }
+    coop_.draw(rgba_, w, h, ext, y0);
 }
 
 StateResult GameSession::saveState(const std::filesystem::path& file) const {
@@ -179,6 +193,7 @@ StateResult GameSession::loadState(const std::filesystem::path& file) {
     if (!probe.loadState(blob)) return StateResult::Incompatible;
     vcs_->loadState(blob);
     pendingStart_ = 0;
+    coop_.afterStateLoad();
     convertFrame();
     return StateResult::Ok;
 }

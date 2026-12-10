@@ -49,29 +49,20 @@ void tabGame(App& app) {
     bool dirty = false;
 
     dirty |= check("game.start_directly", app.settings.ui.skipLauncher);
+    dirty |= check("game.show_mode_select", g.showModeSelect);
 
-    ImGui::TextUnformatted(tr("game.players"));
-    ImGui::SameLine();
-    if (ImGui::RadioButton(tr("game.one_player"), &g.players, 1)) { dirty = true; if (app.game.active()) app.game.selectPlayers(1); }
-    ImGui::SameLine();
-    if (ImGui::RadioButton(tr("game.two_players"), &g.players, 2)) { dirty = true; if (app.game.active()) app.game.selectPlayers(2); }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(F3 / F4)");
-
-    // Co-op modes are implemented in the co-op layer (see docs/ROADMAP.md).
-    const char* modes[] = {"game.mode.original", "game.mode.joint", "game.mode.ownit", "game.mode.escort"};
+    // Game mode: the same list as the in-game mode menu.
     const std::string modeId = std::string(tr("game.mode")) + "##mode";
-    if (ImGui::BeginCombo(modeId.c_str(), tr(modes[int(g.coop)]))) {
-        for (int i = 0; i < 4; ++i) {
-            const bool available = (i == 0);
-            std::string label = tr(modes[i]);
-            if (!available) label += std::string(" ") + tr("common.coming_soon");
-            ImGui::BeginDisabled(!available);
-            if (ImGui::Selectable(label.c_str(), int(g.coop) == i)) { g.coop = CoopMode(i); dirty = true; }
-            ImGui::EndDisabled();
-        }
+    const int cur = App::modeIndex(g);
+    if (ImGui::BeginCombo(modeId.c_str(), tr(App::kModeKeys[cur]))) {
+        for (int i = 0; i < App::kNumModes; ++i)
+            if (ImGui::Selectable(tr(App::kModeKeys[i]), cur == i)) app.chooseMode(i);
+        ImGui::BeginDisabled();
+        ImGui::Selectable((std::string(tr("game.mode.escort")) + " " + tr("common.coming_soon")).c_str(), false);
+        ImGui::EndDisabled();
         ImGui::EndCombo();
     }
+    ImGui::TextDisabled("%s", tr("game.mode_hint"));
 
     int d0 = g.difficultyA[0] ? 1 : 0, d1 = g.difficultyA[1] ? 1 : 0;
     const char* diffs[] = {tr("game.diff_b"), tr("game.diff_a")};
@@ -357,6 +348,9 @@ void tabControls(App& app) {
                         if (ImGui::Selectable(names[i].c_str(), sel == i)) { ib.padForPlayer[p] = i - 1; dirty = true; }
                     ImGui::EndCombo();
                 }
+                if (ib.padForPlayer[0] >= 0 && ib.padForPlayer[0] == ib.padForPlayer[1])
+                    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", tr("controls.same_pad"));
+                ImGui::TextDisabled("%s", tr("controls.layout_hint"));
             }
 
             if (ImGui::BeginTable("binds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
@@ -531,7 +525,9 @@ void drawPauseMenu(App& app) {
     ImGui::Separator();
     if (ImGui::Button(tr("menu.resume"), ImVec2(170, 40))) app.menuOpen = false;
     ImGui::SameLine();
-    if (ImGui::Button(tr("menu.reset"), ImVec2(170, 40))) app.startGame();
+    if (ImGui::Button(tr("menu.reset"), ImVec2(170, 40))) app.chooseMode(App::modeIndex(app.settings.game));
+    ImGui::SameLine();
+    if (ImGui::Button(tr("menu.change_mode"), ImVec2(170, 40))) app.openModeSelect();
     ImGui::SameLine();
     if (ImGui::Button(tr("menu.quit_launcher"), ImVec2(200, 40))) app.backToLauncher();
     ImGui::SameLine();
@@ -541,9 +537,90 @@ void drawPauseMenu(App& app) {
     ImGui::End();
 }
 
+// Mode menu shown over the running game: a 50% black panel, no artwork needed.
+void drawModeSelect(App& app) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float scale = app.settings.ui.uiScale;
+    const ImVec2 size(std::min(vp->WorkSize.x - 40.0f, 520.0f * scale), std::min(vp->WorkSize.y - 40.0f, 430.0f * scale));
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + (vp->WorkSize.x - size.x) / 2, vp->WorkPos.y + (vp->WorkSize.y - size.y) / 2));
+    ImGui::SetNextWindowSize(size);
+    ImGui::SetNextWindowBgAlpha(0.5f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 60));
+    ImGui::Begin("##modeselect", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+    auto centered = [&](const char* text, ImU32 color) {
+        const float w = ImGui::CalcTextSize(text).x;
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - w) / 2);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        ImGui::TextUnformatted(text);
+        ImGui::PopStyleColor();
+    };
+    ImGui::Dummy(ImVec2(0, 8 * scale));
+    ImGui::SetWindowFontScale(1.6f);
+    centered("RIVER RAID", IM_COL32(255, 214, 70, 255));
+    ImGui::SetWindowFontScale(1.0f);
+    centered(tr("mode.title"), IM_COL32(200, 200, 200, 255));
+    ImGui::Dummy(ImVec2(0, 10 * scale));
+
+    const float itemW = size.x - 80 * scale;
+    for (int i = 0; i < App::kNumModes + 2; ++i) {
+        const char* label = i < App::kNumModes ? tr(App::kModeKeys[i])
+                          : (i == App::kNumModes ? tr("mode.settings") : tr("menu.quit_launcher"));
+        if (i == App::kNumModes) ImGui::Dummy(ImVec2(0, 6 * scale));
+        const bool sel = app.modeCursor == i;
+        ImGui::SetCursorPosX((size.x - itemW) / 2);
+        ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(255, 214, 70, 70));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 214, 70, 50));
+        ImGui::PushStyleColor(ImGuiCol_Text, sel ? IM_COL32(255, 230, 120, 255) : IM_COL32(235, 235, 235, 255));
+        const std::string text = std::string(sel ? "> " : "   ") + label;
+        if (ImGui::Selectable(text.c_str(), sel, 0, ImVec2(itemW, 30 * scale))) {
+            app.modeCursor = i;
+            app.confirmModeSelect();
+        }
+        if (ImGui::IsItemHovered() && ImGui::GetIO().MouseDelta.x * ImGui::GetIO().MouseDelta.x +
+                                              ImGui::GetIO().MouseDelta.y * ImGui::GetIO().MouseDelta.y > 0)
+            app.modeCursor = i;
+        ImGui::PopStyleColor(3);
+    }
+    ImGui::Dummy(ImVec2(0, 8 * scale));
+    // Short description of the highlighted mode and the controls.
+    if (app.modeCursor < App::kNumModes) {
+        ImGui::PushTextWrapPos(size.x - 20 * scale);
+        ImGui::SetCursorPosX(20 * scale);
+        ImGui::TextDisabled("%s", tr(App::kModeHintKeys[app.modeCursor]));
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+}
+
+void drawCoopHud(App& app) {
+    const Coop& c = app.game.coop();
+    if (!c.active()) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    char p1[64], p2[64];
+    std::snprintf(p1, sizeof(p1), "P1  %06u   x%d", c.state.p1Score, c.p1Lives(app.game.machine()));
+    if (c.state.p2.lives > 0 || c.state.p2.alive)
+        std::snprintf(p2, sizeof(p2), "P2  %06u   x%d", c.state.p2.score, c.state.p2.lives);
+    else
+        std::snprintf(p2, sizeof(p2), "P2  %06u   %s", c.state.p2.score, tr("coop.out"));
+    const float y = vp->Pos.y + vp->Size.y - ImGui::GetFontSize() - 14;
+    auto box = [&](const char* s, float x, ImU32 col) {
+        const ImVec2 ts = ImGui::CalcTextSize(s);
+        dl->AddRectFilled(ImVec2(x - 8, y - 5), ImVec2(x + ts.x + 8, y + ts.y + 5), IM_COL32(0, 0, 0, 150), 5);
+        dl->AddText(ImVec2(x, y), col, s);
+    };
+    box(p1, vp->Pos.x + 16, IM_COL32(255, 225, 80, 255));
+    box(p2, vp->Pos.x + vp->Size.x - ImGui::CalcTextSize(p2).x - 16, IM_COL32(255, 120, 210, 255));
+}
+
 void drawOverlay(App& app) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (app.screen == App::Screen::Playing && app.game.active() && !app.modeSelectOpen) drawCoopHud(app);
     if (app.settings.video.showFps) {
         char buf[96];
         if (app.screen == App::Screen::Playing && app.game.active())

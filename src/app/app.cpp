@@ -92,8 +92,15 @@ int App::run(int argc, char** argv) {
 
     // --smoke-test N : start the game, run N seconds, screenshot, exit (CI/testing)
     double smokeSeconds = 0;
-    for (int i = 1; i + 1 < argc; ++i)
-        if (std::string(argv[i]) == "--smoke-test") smokeSeconds = std::atof(argv[i + 1]);
+    // --mode N : start directly in mode N (0..3), skipping the mode menu
+    // --bot-p2  : a scripted player 2 (moves and fires) for automated co-op tests
+    int smokeMode = -1;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--smoke-test" && i + 1 < argc) smokeSeconds = std::atof(argv[i + 1]);
+        if (a == "--mode" && i + 1 < argc) smokeMode = std::atoi(argv[i + 1]);
+        if (a == "--bot-p2") botP2_ = true;
+    }
 
     // A ROM path on the command line (or dropped on the exe) is copied to game/.
     if (argc > 1 && argv[1][0] != '-') {
@@ -106,6 +113,7 @@ int App::run(int argc, char** argv) {
     }
     rescanRom();
     if ((settings.ui.skipLauncher || smokeSeconds > 0) && !rom.data4k.empty()) startGame();
+    if (smokeMode >= 0 && game.active()) chooseMode(std::clamp(smokeMode, 0, kNumModes - 1));
     const double smokeEnd = smokeSeconds > 0 ? nowSeconds() + smokeSeconds : 0;
     int smokeStage = 0;
 
@@ -230,15 +238,65 @@ void App::openFolder(const std::filesystem::path& p) {
     SDL_OpenURL(url.c_str());
 }
 
+namespace {
+CoopRules coopRules(CoopMode m) {
+    switch (m) {
+    case CoopMode::Joint: return CoopRules::Joint;
+    case CoopMode::OwnIt: return CoopRules::OwnIt;
+    default: return CoopRules::Off;
+    }
+}
+} // namespace
+
+int App::modeIndex(const GameSettings& g) {
+    if (g.coop == CoopMode::Joint) return 2;
+    if (g.coop == CoopMode::OwnIt) return 3;
+    return g.players == 2 ? 1 : 0;
+}
+
+void App::chooseMode(int index) {
+    auto& g = settings.game;
+    switch (index) {
+    case 1: g.coop = CoopMode::Original; g.players = 2; break;
+    case 2: g.coop = CoopMode::Joint; g.players = 2; break;
+    case 3: g.coop = CoopMode::OwnIt; g.players = 2; break;
+    default: g.coop = CoopMode::Original; g.players = 1; break;
+    }
+    saveSettings();
+    modeSelectOpen = false;
+    menuOpen = false;
+    paused = false;
+    if (screen == Screen::Playing && game.active()) game.begin(g.players, coopRules(g.coop));
+    osd(tr(kModeKeys[std::clamp(index, 0, kNumModes - 1)]));
+}
+
+void App::openModeSelect() {
+    if (screen != Screen::Playing) return;
+    menuOpen = false;
+    modeSelectOpen = true;
+    modeCursor = modeIndex(settings.game);
+}
+
+void App::confirmModeSelect() {
+    if (modeCursor < kNumModes) chooseMode(modeCursor);
+    else if (modeCursor == kNumModes) { modeSelectOpen = false; menuOpen = true; }  // settings
+    else backToLauncher();
+}
+
 void App::startGame() {
     if (rom.data4k.empty()) return;
-    if (!game.start(rom, settings.game.players)) return;
+    const auto& g = settings.game;
+    // With the mode menu the ROM boots to its idle title screen behind the menu;
+    // otherwise the last used mode starts right away.
+    if (!game.start(rom, g.players, coopRules(g.coop), !g.showModeSelect)) return;
     applyPalette();
     audio.clear();
     emuAccum_ = 0;
     screen = Screen::Playing;
     menuOpen = false;
     paused = false;
+    modeSelectOpen = false;
+    if (g.showModeSelect) openModeSelect();
 }
 
 void App::backToLauncher() {
@@ -246,6 +304,7 @@ void App::backToLauncher() {
     audio.clear();
     screen = Screen::Launcher;
     menuOpen = false;
+    modeSelectOpen = false;
     SDL_SetWindowRelativeMouseMode(window, false);
     SDL_SetWindowMouseGrab(window, false);
     ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
@@ -348,15 +407,18 @@ void App::handleEvents() {
         saveSettings();
     }
     if (input.pressed(0, Action::Screenshot)) screenshot();
-    if (input.pressed(0, Action::OnePlayer) || input.pressed(0, Action::TwoPlayers)) {
-        const int players = input.pressed(0, Action::OnePlayer) ? 1 : 2;
-        settings.game.players = players;
-        saveSettings();
-        if (game.active()) game.selectPlayers(players);
-        osd(tr(players == 1 ? "osd.one_player" : "osd.two_players"));
-    }
+    if (input.pressed(0, Action::OnePlayer)) chooseMode(0);
+    if (input.pressed(0, Action::TwoPlayers)) chooseMode(1);
 
-    if (screen == Screen::Playing) {
+    if (screen == Screen::Playing && modeSelectOpen) {
+        // Mode menu: either player's directions move, fire/start confirm.
+        auto any = [&](Action a) { return input.pressed(0, a) || input.pressed(1, a); };
+        const int count = kNumModes + 2;
+        if (any(Action::Up)) modeCursor = (modeCursor + count - 1) % count;
+        if (any(Action::Down)) modeCursor = (modeCursor + 1) % count;
+        if (any(Action::Fire) || input.pressed(0, Action::Start)) confirmModeSelect();
+        else if (input.pressed(0, Action::Menu)) { modeSelectOpen = false; menuOpen = true; }
+    } else if (screen == Screen::Playing) {
         if (input.pressed(0, Action::Menu)) menuOpen = !menuOpen;
         if (!menuOpen) {
             if (input.pressed(0, Action::Pause)) paused = !paused;
@@ -370,6 +432,8 @@ void App::handleEvents() {
                 osd(msg);
             }
         }
+    }
+    if (screen == Screen::Playing) {
         // Hide the cursor while flying; capture it only if mouse steering is bound.
         bool mouseAxis = false;
         for (const auto& pl : input.bindings.map)
@@ -377,7 +441,7 @@ void App::handleEvents() {
                 for (const auto& b : act) mouseAxis = mouseAxis || b.type == Binding::Type::MouseAxis;
         // Holding Alt temporarily frees the cursor (like a "focus mode" escape hatch).
         const bool altHeld = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
-        const bool flying = !menuOpen && focused && !altHeld;
+        const bool flying = !menuOpen && !modeSelectOpen && focused && !altHeld;
         const bool fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         SDL_SetWindowRelativeMouseMode(window, flying && mouseAxis);
         // In fullscreen keep the pointer inside the game window (multi-monitor setups).
@@ -402,6 +466,30 @@ ConsoleInput App::buildConsoleInput() const {
         ci.port[p].left = input.down(p, Action::Left);
         ci.port[p].right = input.down(p, Action::Right);
         ci.port[p].fire = input.down(p, Action::Fire);
+    }
+    if (botP2_) {
+        // Weaves left/right and fires in bursts; holds "up" to scroll.
+        const uint64_t f = SDL_GetTicksNS() / 16666667ull;
+        ci.port[1].left = (f / 45) % 2 == 0;
+        ci.port[1].right = !ci.port[1].left;
+        ci.port[1].fire = (f % 12) < 3;
+        ci.port[1].up = (f % 200) < 100;
+    }
+    // Outside co-op only one jet flies at a time, so both control sets (WASD and
+    // arrows, both gamepads) steer it. In co-op each player keeps their own.
+    if (settings.game.coop == CoopMode::Original) {
+        PlayerPort& a = ci.port[0];
+        const PlayerPort& b = ci.port[1];
+        a.up |= b.up; a.down |= b.down; a.left |= b.left; a.right |= b.right; a.fire |= b.fire;
+        ci.port[1] = a;
+    }
+    if (modeSelectOpen) {  // the menu owns the input; the ROM idles behind it
+        ci.port[0] = ci.port[1] = PlayerPort{};
+        ci.reset = ci.select = false;
+        ci.difficultyA[0] = settings.game.difficultyA[0];
+        ci.difficultyA[1] = settings.game.difficultyA[1];
+        ci.colorTv = settings.game.colorTv;
+        return ci;
     }
     ci.reset = input.down(0, Action::Start);
     ci.select = input.down(0, Action::Select);
@@ -469,6 +557,7 @@ void App::render() {
     if (screen == Screen::Playing) {
         renderer.draw(fbW, fbH, settings.video);
         if (menuOpen) ui::drawPauseMenu(*this);
+        else if (modeSelectOpen) ui::drawModeSelect(*this);
     } else {
         gl::Viewport(0, 0, fbW, fbH);
         gl::ClearColor(0.05f, 0.07f, 0.12f, 1.0f);

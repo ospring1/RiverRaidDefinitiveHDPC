@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "config.h"
+#include "coop.h"
 #include "core/atari2600.h"
 #include "core/palette.h"
 #include "core/rom.h"
@@ -29,7 +30,12 @@ enum class StateResult { Ok, Empty, Incompatible, IoError };
 
 class GameSession {
 public:
-    bool start(const RomInfo& rom, int players);
+    // Boots the ROM. With autoStart=false the console is left idle (title
+    // screen) until begin() picks a mode, e.g. behind the mode-select menu.
+    bool start(const RomInfo& rom, int players, CoopRules coop = CoopRules::Off, bool autoStart = true);
+    // (Re)starts a game: original 1/2 players (alternating) or a co-op mode.
+    void begin(int players, CoopRules coop);
+    const Coop& coop() const { return coop_; }
     void stop() { vcs_.reset(); }
     bool active() const { return vcs_ != nullptr; }
 
@@ -63,6 +69,7 @@ private:
     void convertFrame();
 
     std::unique_ptr<Atari2600> vcs_;
+    Coop coop_;
     RomInfo rom_;
     std::array<uint32_t, 128> palette_ = makeNtscPalette();
     std::vector<uint32_t> rgba_ = std::vector<uint32_t>(size_t(160) * 200, 0xFF000000u);

@@ -93,6 +93,7 @@ bool Atari2600::runFrame() {
                 for (auto& h : it->second) h(*this);
         }
         if (!cpu.step()) return false;
+        if (lineTagZp_) tia.tagLine(riot.ram[lineTagZp_ & 0x7F]);
     }
     return true;
 }

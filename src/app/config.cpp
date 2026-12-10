@@ -9,7 +9,7 @@
 namespace rr {
 
 namespace {
-constexpr int kConfigVersion = 2;
+constexpr int kConfigVersion = 3;
 using Ini =std::map<std::string, std::map<std::string, std::string>>;
 
 std::string trim(const std::string& s) {
@@ -82,6 +82,7 @@ template <class IO, class S> void audioFields(IO& io, S& a) {
 }
 template <class IO, class S> void gameFields(IO& io, S& g) {
     io.en("coop_mode", g.coop); io.val("players", g.players); io.val("start_bridge5", g.startAtBridge5);
+    io.val("show_mode_select", g.showModeSelect);
     io.val("difficulty_p1_a", g.difficultyA[0]); io.val("difficulty_p2_a", g.difficultyA[1]);
     io.val("color_tv", g.colorTv); io.val("save_slot", g.saveSlot); io.val("pause_on_focus_loss", g.pauseOnFocusLoss);
 }
@@ -119,6 +120,13 @@ void Settings::load(const std::filesystem::path& file) {
         def.setDefaults();
         for (int a = kNumPlayerActions; a < kNumActions; ++a) input.map[0][a] = def.map[0][a];
         video.aspect = AspectMode::Widescreen;
+    }
+    // v2 -> v3: co-op keyboard layout (P1 = WASD + Space, P2 = arrows + Right Ctrl).
+    if (version < 3) {
+        InputBindings def;
+        def.setDefaults();
+        for (int p = 0; p < kMaxPlayers; ++p)
+            for (int a = 0; a < kNumPlayerActions; ++a) input.map[p][a] = def.map[p][a];
     }
     video.msaa = std::clamp(video.msaa, 0, 8);
     video.runAhead = std::clamp(video.runAhead, 0, 2);

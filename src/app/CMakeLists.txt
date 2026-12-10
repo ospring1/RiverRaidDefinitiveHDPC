@@ -3,6 +3,7 @@ add_executable(RiverRaidLauncher WIN32
   app.cpp
   ui.cpp
   game_session.cpp
+  coop.cpp
   renderer.cpp
   audio.cpp
   input.cpp

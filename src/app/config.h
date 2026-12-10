@@ -58,6 +58,7 @@ struct AudioSettings {
 struct GameSettings {
     CoopMode coop = CoopMode::Original;
     int players = 1;                        // 1 or 2 (original alternating mode)
+    bool showModeSelect = true;             // mode menu over the game when it starts
     bool startAtBridge5 = false;            // ROM game variation 2/4
     bool difficultyA[2] = {false, false};   // B = beginner (default), A = expert
     bool colorTv = true;

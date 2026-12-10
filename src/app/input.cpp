@@ -105,18 +105,19 @@ void InputBindings::setDefaults() {
     auto mouseA = [](int axis, int dir) { Binding b; b.type = Binding::Type::MouseAxis; b.code = axis; b.dir = dir; return b; };
     auto set = [&](int p, Action a, Binding b0, Binding b1, Binding b2) { map[p][int(a)] = {b0, b1, b2}; };
 
-    // Player 1: arrows / WASD, Space (or mouse) to fire, gamepad #1
-    set(0, Action::Up, key(SDL_SCANCODE_UP), key(SDL_SCANCODE_W), padB(SDL_GAMEPAD_BUTTON_DPAD_UP));
-    set(0, Action::Down, key(SDL_SCANCODE_DOWN), key(SDL_SCANCODE_S), padB(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
-    set(0, Action::Left, key(SDL_SCANCODE_LEFT), key(SDL_SCANCODE_A), padB(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-    set(0, Action::Right, key(SDL_SCANCODE_RIGHT), key(SDL_SCANCODE_D), padB(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+    // Player 1: WASD, Space (or mouse) to fire, gamepad #1
+    set(0, Action::Up, key(SDL_SCANCODE_W), {}, padB(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    set(0, Action::Down, key(SDL_SCANCODE_S), {}, padB(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    set(0, Action::Left, key(SDL_SCANCODE_A), {}, padB(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+    set(0, Action::Right, key(SDL_SCANCODE_D), {}, padB(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
     set(0, Action::Fire, key(SDL_SCANCODE_SPACE), mouseB(SDL_BUTTON_LEFT), padB(SDL_GAMEPAD_BUTTON_SOUTH));
-    // Player 2: IJKL, Right Shift, gamepad #2
-    set(1, Action::Up, key(SDL_SCANCODE_I), key(SDL_SCANCODE_KP_8), padB(SDL_GAMEPAD_BUTTON_DPAD_UP));
-    set(1, Action::Down, key(SDL_SCANCODE_K), key(SDL_SCANCODE_KP_5), padB(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
-    set(1, Action::Left, key(SDL_SCANCODE_J), key(SDL_SCANCODE_KP_4), padB(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-    set(1, Action::Right, key(SDL_SCANCODE_L), key(SDL_SCANCODE_KP_6), padB(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
-    set(1, Action::Fire, key(SDL_SCANCODE_RSHIFT), key(SDL_SCANCODE_KP_0), padB(SDL_GAMEPAD_BUTTON_SOUTH));
+    // Player 2: arrows (or numpad), Right Ctrl, gamepad #2.
+    // In one-player games both sets steer player 1 (see App::buildConsoleInput).
+    set(1, Action::Up, key(SDL_SCANCODE_UP), key(SDL_SCANCODE_KP_8), padB(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    set(1, Action::Down, key(SDL_SCANCODE_DOWN), key(SDL_SCANCODE_KP_5), padB(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    set(1, Action::Left, key(SDL_SCANCODE_LEFT), key(SDL_SCANCODE_KP_4), padB(SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+    set(1, Action::Right, key(SDL_SCANCODE_RIGHT), key(SDL_SCANCODE_KP_6), padB(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+    set(1, Action::Fire, key(SDL_SCANCODE_RCTRL), key(SDL_SCANCODE_KP_0), padB(SDL_GAMEPAD_BUTTON_SOUTH));
 
     // System actions (player 1 slot)
     set(0, Action::Start, key(SDL_SCANCODE_RETURN), key(SDL_SCANCODE_F2), padB(SDL_GAMEPAD_BUTTON_START));
