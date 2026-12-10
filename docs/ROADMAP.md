@@ -1,0 +1,150 @@
+# Roadmap, bugs e progresso
+
+Documento vivo do projeto. Atualizar a cada sessão de trabalho: o que foi feito, o que falta,
+bugs conhecidos e ideias de melhoria.
+
+Legenda: ✅ feito · 🔄 em andamento · ⏳ pendente · 🐞 bug · 💡 ideia
+
+---
+
+## Visão geral da arquitetura
+
+```
+ROM do usuário (game/*.a26)
+        │  validação MD5 (nenhum dado do jogo no repositório)
+        ▼
+Núcleo Atari 2600 próprio (MIT)  ── 6507 ciclo-a-ciclo + TIA + RIOT
+        │  hooks por endereço de PC (sem alterar a ROM)
+        ▼
+Camada de jogo ── modos co-op, 2º jato nativo, placares separados   (fase 3)
+        │
+        ├─► Renderizador Original: saída fiel da TIA + filtros/CRT  (fase 1 ✅)
+        └─► Renderizador HD: cena reconstruída da RAM, MSAA,
+            interpolação, widescreen, texturas HD                   (fase 4)
+```
+
+O co-op simultâneo **não existe na ROM** (o modo de 2 jogadores original é alternado, e o kernel
+da TIA só desenha um jato). Por isso ele é implementado como uma camada nativa por cima do jogo
+original: a ROM continua simulando o rio, os inimigos e a rolagem, e o 2º jato é nosso, com
+colisão feita por software contra as camadas de pixel da TIA (o núcleo já grava a máscara de
+camadas PF/P0/P1/M0/BL por pixel para isso).
+
+---
+
+## Fase 1: Núcleo + launcher base ✅ (2026-12-10)
+
+- ✅ CPU 6507: todos os opcodes oficiais, os ilegais comuns e decimal; temporização por acesso
+  ao barramento (inclusive leituras fantasmas).
+- ✅ TIA: playfield (repetido/refletido, score mode, prioridade), 2 players (NUSIZ, cópias,
+  tamanhos, REFP, VDEL), mísseis, bola, HMOVE (com barras HMOVE), RESPx, 15 colisões,
+  WSYNC/RDY, VSYNC/VBLANK, entradas INPT4/5 com latch.
+- ✅ Áudio da TIA: 2 canais, polinômios de 4/5/9 bits, divisores.
+- ✅ RIOT: 128 B de RAM, timer, SWCHA/SWCHB.
+- ✅ ROM: validação MD5 (aceita 4K e dumps espelhados de 8/16K), busca automática em `game/`.
+- ✅ Ferramenta `rr_headless` (testes sem janela, dump de PNG, mapa de camadas por linha).
+- ✅ App SDL3 + OpenGL 3.3 + Dear ImGui:
+  - ✅ janela, tela cheia sem bordas, tela cheia exclusiva (resolução e Hz), VSync
+    desligado/ligado/adaptativo, limitador de FPS, contador de FPS;
+  - ✅ filtros vizinho/bilinear nítido/bilinear, 4:3/pixel perfeito/esticar, escala inteira;
+  - ✅ CRT: scanlines, curvatura, máscara de sombra, vinheta; brilho, contraste, saturação,
+    gama; matiz e saturação da paleta; esconder barras HMOVE;
+  - ✅ controles remapeáveis por jogador (teclado, mouse com botões e direção, controle), com
+    escolha de controle por jogador, zona morta e sensibilidade do mouse;
+  - ✅ save states (F5 salva, F8 carrega, F6/F7 trocam o slot), validados pelo MD5 da ROM;
+  - ✅ screenshots (F12), avanço rápido (Tab), pausa (P), menu (Esc);
+  - ✅ idioma inglês (padrão) e português (BR);
+  - ✅ pastas `game/`, `mods/`, `texture/` e `save/` criadas ao lado do exe;
+  - ✅ arrastar e soltar a ROM na janela, botão "Selecionar ROM...".
+- ✅ `--smoke-test N` (abre, joga N segundos, tira print e fecha).
+
+## Fase 2: Precisão e polimento ⏳
+
+- ⏳ Testar a precisão da TIA em mais casos: comparar frames com o Stella (só como referência
+  visual, sem usar código dele).
+- ⏳ Calibrar a paleta NTSC com valores medidos (hoje ela é gerada por fórmula; o padrão atual é
+  matiz −8° e saturação 0.40).
+- ⏳ Validar o áudio de ouvido (motor do jato, tiro, explosão, ponte, alerta de combustível) e
+  ajustar os modos AUDC 2/3/6/10/14/15.
+- ⏳ Controle dinâmico de taxa mais fino: ajustar `SDL_SetAudioStreamFrequencyRatio` em vez de
+  ±0,5% na velocidade do jogo.
+- ⏳ Modo "sincronizar com o monitor" quando a taxa for ~60 Hz (1 frame do jogo por vsync).
+- ⏳ Recordes por modo salvos em `save/highscores.json`.
+- ⏳ Rebobinar (rewind) usando buffer circular de save states (o núcleo já é serializável).
+- ⏳ Ícone do exe, informações de versão e fonte própria com licença OFL embutida (hoje usa a
+  Segoe UI do sistema).
+- ⏳ Navegação completa da UI pelo controle (o ImGui já tem navegação; falta testar).
+- ⏳ CI no GitHub Actions (Windows + Linux) rodando o `rr_headless` sem ROM, ou só compilando.
+- ⏳ Pacote de release (zip com exe + pastas vazias + READMEs).
+
+## Fase 3: Co-op ⏳
+
+Modos inspirados no print de referência (2 jatos lado a lado, 2 medidores de combustível, vidas
+separadas):
+
+- ⏳ **2 Player Joint**: 2 jatos ao mesmo tempo, vidas compartilhadas, combustível individual.
+- ⏳ **2 Player Own It**: cada jogador com o seu combustível, vidas e placar.
+- ⏳ **1 Player Escort**: jogador + ala controlado pela IA.
+- Plano técnico:
+  1. ⏳ Mapear na ROM os endereços dos pontos de hook: fim do kernel (antes da lógica ler
+     `hitEnemyIdx`/`collidedEnemy`), cálculo de combustível, morte e respawn.
+  2. ⏳ 2º jato nativo: posição X, velocidade, míssil, combustível e vidas próprios. É desenhado
+     por cima do frame da TIA (sprite do jato lido da ROM em tempo de execução).
+  3. ⏳ Colisões do 2º jato por software, usando a máscara de camadas por pixel
+     (`Tia::frameLayers`): margens (PF), inimigos (P1), tanque de combustível (P1 com id FUEL).
+  4. ⏳ Míssil do jato 2 acertando inimigo: injetar o índice do bloco em `hitEnemyIdx` ($E2)
+     para que a ROM execute a explosão e a pontuação originais. Atribuir os pontos ao jogador
+     certo pela diferença do placar.
+  5. ⏳ Velocidade de rolagem compartilhada: regra configurável (líder, média, o mais lento).
+  6. ⏳ HUD duplo (2 medidores de combustível, 2 contadores de vidas) desenhado pelo launcher.
+  7. ⏳ Save states incluindo o estado da camada co-op.
+- 💡 Co-op online (rollback) no futuro: o núcleo é determinístico e serializável.
+
+## Fase 4: Renderizador HD ⏳
+
+- ⏳ Reconstruir a cena a partir da RAM (`blockLst`, `XPos1Lst`, `State1Lst`, `Shape1IdLst`,
+  `PF1Lst`/`PF2Lst`, `blockOffset`, `playerX`) e desenhar em resolução nativa.
+- ⏳ MSAA 2/4/8x, FXAA; interpolação de posições entre os ticks de 60 Hz para 120/144/240 Hz.
+- ⏳ Widescreen: estender as margens verdes para 16:9/21:9 sem distorcer.
+- ⏳ Pacotes de textura HD em `texture/<pack>/pack.json` (substituição por id de forma: jato,
+  helicóptero, navio, avião, ponte, casa, combustível, explosões e dígitos).
+- ⏳ HUD em alta resolução.
+
+## Fase 5: Mods ⏳
+
+- ⏳ `mods/<mod>/mod.json` com: patches de RAM/ROM aplicados em memória (nunca no disco),
+  hooks de dificuldade, ponte inicial, semente aleatória e paleta.
+- 💡 Scripts Lua opcionais.
+- 💡 Opção de começar em qualquer ponte (gravando o nível e as sementes do gerador).
+
+---
+
+## Bugs conhecidos 🐞
+
+| # | Descrição | Gravidade | Status |
+|---|---|---|---|
+| 1 | Paleta gerada por fórmula; tons podem diferir um pouco de uma TV/Stella | baixa | aberto |
+| 2 | RESPx no meio da linha desenha a cópia principal na mesma linha (no hardware ela só aparece na linha seguinte) | baixa (River Raid não depende disso) | aberto |
+| 3 | Efeitos de HMOVE tardio e escrita em HMxx durante o HMOVE não são emulados | baixa | aberto |
+| 4 | Atraso de escrita no playfield (granularidade de 4 pixels) não é emulado | baixa | aberto |
+| 5 | Áudio ainda não validado de ouvido (modos AUDC aproximados) | média | aberto |
+| 6 | A tela do launcher ainda não foi conferida visualmente pelo teste automático (só o jogo) | baixa | aberto |
+| 7 | Tela cheia exclusiva ainda não testada em vários monitores/taxas | média | aberto |
+| 8 | ROM PAL não reconhecida (só o MD5 NTSC está cadastrado) | baixa | aberto |
+| 9 | `Start at bridge 5` existe no config, mas não tem implementação (a ROM só tem variação 1P/2P) | baixa | aberto |
+
+Corrigidos:
+- ✅ WSYNC escrito exatamente no fim da linha perdia uma linha inteira (placar com glifos "∩").
+- ✅ Matiz da paleta deixava o rio roxo.
+
+---
+
+## Registro de sessões
+
+### 2026-12-10
+- Análise: a ROM do usuário é o 4K NTSC padrão espelhado 4x. O "River Raid PC multi" é um
+  remake em GameMaker: Studio 1.x compilado com YYC (sem chunk CODE no `data.win`); a lógica
+  está em x86 nativo e pode ser estudada com o REA/Ghidra (88 funções `gml_*`).
+- Implementada a fase 1 completa. O jogo roda corretamente e o placar, o combustível, a ponte,
+  os inimigos e o míssil foram validados por dumps de frames.
+- Decisões: núcleo próprio em MIT (sem código GPL); co-op como camada nativa sobre a ROM;
+  repositório separado em `RiverRideCodigo/`.

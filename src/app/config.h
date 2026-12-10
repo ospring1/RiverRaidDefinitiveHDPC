@@ -1,0 +1,79 @@
+// User settings, persisted to riverraid.ini next to the executable.
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <filesystem>
+#include <string>
+
+#include "input.h"
+
+namespace rr {
+
+enum class WindowMode : int { Windowed = 0, Borderless = 1, Exclusive = 2 };
+enum class VSyncMode : int { Off = 0, On = 1, Adaptive = 2 };
+enum class ScaleFilter : int { Nearest = 0, SharpBilinear = 1, Bilinear = 2 };
+enum class AspectMode : int { Tv4x3 = 0, PixelPerfect = 1, Stretch = 2 };
+enum class CrtMode : int { Off = 0, Scanlines = 1, Crt = 2 };
+enum class AntiAlias : int { Off = 0, Fxaa = 1 };
+enum class RenderMode : int { Original = 0, Enhanced = 1 };
+enum class CoopMode : int { Original = 0, Joint = 1, OwnIt = 2, Escort = 3 };
+
+struct VideoSettings {
+    WindowMode windowMode = WindowMode::Windowed;
+    int windowW = 1280, windowH = 960;
+    int fullscreenW = 0, fullscreenH = 0;   // 0 = desktop resolution
+    float fullscreenHz = 0.0f;              // 0 = desktop refresh rate
+    VSyncMode vsync = VSyncMode::On;
+    int fpsLimit = 0;                       // 0 = unlimited (only applies with vsync off)
+    bool showFps = false;
+    RenderMode renderMode = RenderMode::Original;
+    ScaleFilter filter = ScaleFilter::SharpBilinear;
+    bool integerScale = false;
+    AspectMode aspect = AspectMode::Tv4x3;
+    bool widescreen = false;                // extend river banks (Enhanced renderer)
+    CrtMode crt = CrtMode::Off;
+    float scanlines = 0.35f, curvature = 0.08f, vignette = 0.25f, maskStrength = 0.15f;
+    AntiAlias antiAlias = AntiAlias::Off;
+    int msaa = 4;                           // Enhanced renderer: 0/2/4/8
+    bool frameInterpolation = true;         // Enhanced renderer: smooth motion above 60 Hz
+    float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f, gamma = 1.0f;
+    float paletteHue = -8.0f, paletteSaturation = 0.40f;
+    bool hideHmoveBars = true;
+    bool hdTextures = true;                 // use packs from texture/ when present
+};
+
+struct AudioSettings {
+    float master = 0.8f;
+    bool mute = false;
+    bool muteWhenUnfocused = true;
+    bool lowPass = true;                    // soften the raw TIA square waves
+    int bufferMs = 60;
+};
+
+struct GameSettings {
+    CoopMode coop = CoopMode::Original;
+    bool startAtBridge5 = false;            // ROM game variation 2/4
+    bool difficultyA[2] = {false, false};   // B = beginner (default), A = expert
+    bool colorTv = true;
+    int saveSlot = 0;
+    bool pauseOnFocusLoss = true;
+    bool rewind = false;                    // TODO
+};
+
+struct UiSettings {
+    std::string language = "en";            // "en" or "pt"
+    float uiScale = 1.0f;
+    bool skipLauncher = false;
+};
+
+struct Settings {
+    VideoSettings video;
+    AudioSettings audio;
+    GameSettings game;
+    UiSettings ui;
+    InputBindings input;
+
+    void load(const std::filesystem::path& file);
+    bool save(const std::filesystem::path& file) const;
+};
+
+} // namespace rr

@@ -1,0 +1,22 @@
+# build output
+/build/
+/out/
+.vs/
+.vscode/
+*.user
+
+# NEVER commit game data: ROMs belong to the user and stay local
+*.a26
+*.bin
+*.rom
+*.zip
+game/*
+!dist/game/
+!dist/game/README.txt
+
+# user data generated at runtime
+riverraid.ini
+riverraid.log
+save/states/
+save/screenshots/
+*.rrstate

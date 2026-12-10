@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: MIT
+#include "app.h"
+
+#include <imgui.h>
+#include <imgui_impl_opengl3.h>
+#include <imgui_impl_sdl3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+#include "gl.h"
+#include "i18n.h"
+#include "ui.h"
+#include "util/png_write.h"
+
+namespace rr {
+
+namespace {
+double nowSeconds() { return double(SDL_GetTicksNS()) / 1e9; }
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Startup / shutdown
+// ---------------------------------------------------------------------------
+bool App::initWindow() {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+    const auto& v = settings.video;
+    window = SDL_CreateWindow(tr("app.title"), std::max(320, v.windowW), std::max(240, v.windowH),
+                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!window) {
+        SDL_Log("Window: %s", SDL_GetError());
+        return false;
+    }
+    gl_ = SDL_GL_CreateContext(window);
+    if (!gl_ || !gl::load()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "River Raid PC Launcher",
+                                 "OpenGL 3.3 is required but could not be initialized.", window);
+        return false;
+    }
+    SDL_GL_MakeCurrent(window, gl_);
+    applyVSync();
+    applyWindowMode();
+    return renderer.init();
+}
+
+void App::initImGui() {
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    io.IniFilename = nullptr;  // layout is fixed; settings live in riverraid.ini
+
+    // A system font with full Latin coverage (accents for Portuguese).
+    const char* candidates[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+    };
+    bool loaded = false;
+    for (const char* f : candidates)
+        if (SDL_GetPathInfo(f, nullptr)) {
+            loaded = io.Fonts->AddFontFromFileTTF(f, 18.0f) != nullptr;
+            if (loaded) break;
+        }
+    if (!loaded) io.Fonts->AddFontDefault();
+
+    ui::applyStyle(settings.ui.uiScale);
+    ImGui_ImplSDL3_InitForOpenGL(window, gl_);
+    ImGui_ImplOpenGL3_Init("#version 330");
+}
+
+int App::run(int argc, char** argv) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
+        SDL_Log("SDL_Init: %s", SDL_GetError());
+        return 1;
+    }
+    paths = Paths::init();
+    settings.load(paths.config);
+    setLanguage(settings.ui.language);
+    input.bindings = settings.input;
+
+    if (!initWindow()) return 1;
+    initImGui();
+    input.init();
+    audio.init();
+    applyPalette();
+
+    // --smoke-test N : start the game, run N seconds, screenshot, exit (CI/testing)
+    double smokeSeconds = 0;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--smoke-test") smokeSeconds = std::atof(argv[i + 1]);
+
+    // A ROM path on the command line (or dropped on the exe) is copied to game/.
+    if (argc > 1 && argv[1][0] != '-') {
+        const RomInfo r = loadRom(pathFromUtf8(argv[1]));
+        if (!r.data4k.empty()) {
+            std::error_code ec;
+            std::filesystem::copy_file(r.path, paths.game / r.path.filename(),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+        }
+    }
+    rescanRom();
+    if ((settings.ui.skipLauncher || smokeSeconds > 0) && !rom.data4k.empty()) startGame();
+    const double smokeEnd = smokeSeconds > 0 ? nowSeconds() + smokeSeconds : 0;
+    int smokeStage = 0;
+
+    lastTicks_ = SDL_GetTicksNS();
+    while (!quit) {
+        if (smokeEnd > 0) {
+            if (smokeStage == 0 && nowSeconds() >= smokeEnd) { screenshot(); smokeStage = 1; }
+            else if (smokeStage == 1) smokeStage = 2;
+            else if (smokeStage == 2) quit = true;
+        }
+        const uint64_t t = SDL_GetTicksNS();
+        const double dt = std::min(0.25, double(t - lastTicks_) / 1e9);
+        lastTicks_ = t;
+
+        handleEvents();
+        updateGame(dt);
+        render();
+
+        // Optional frame limiter when VSync is off.
+        const auto& v = settings.video;
+        if (v.vsync == VSyncMode::Off && v.fpsLimit > 0) {
+            const double target = 1.0 / v.fpsLimit;
+            const double spent = double(SDL_GetTicksNS() - t) / 1e9;
+            if (spent < target) SDL_DelayPrecise(uint64_t((target - spent) * 1e9));
+        }
+        if (!focused && screen == Screen::Launcher) SDL_Delay(10);
+    }
+    shutdown();
+    return 0;
+}
+
+void App::shutdown() {
+    settings.input = input.bindings;
+    saveSettings();
+    input.shutdown();
+    audio.shutdown();
+    renderer.shutdown();
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    if (gl_) SDL_GL_DestroyContext(gl_);
+    if (window) SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+// ---------------------------------------------------------------------------
+// Settings application
+// ---------------------------------------------------------------------------
+void App::applyVSync() {
+    switch (settings.video.vsync) {
+    case VSyncMode::Off: SDL_GL_SetSwapInterval(0); break;
+    case VSyncMode::Adaptive:
+        if (!SDL_GL_SetSwapInterval(-1)) SDL_GL_SetSwapInterval(1);
+        break;
+    default: SDL_GL_SetSwapInterval(1); break;
+    }
+}
+
+void App::applyWindowMode() {
+    auto& v = settings.video;
+    switch (v.windowMode) {
+    case WindowMode::Windowed:
+        SDL_SetWindowFullscreen(window, false);
+        SDL_SetWindowSize(window, std::max(320, v.windowW), std::max(240, v.windowH));
+        break;
+    case WindowMode::Borderless:
+        SDL_SetWindowFullscreenMode(window, nullptr);
+        SDL_SetWindowFullscreen(window, true);
+        break;
+    case WindowMode::Exclusive: {
+        const SDL_DisplayID d = SDL_GetDisplayForWindow(window);
+        const SDL_DisplayMode* desk = SDL_GetDesktopDisplayMode(d);
+        const int w = v.fullscreenW > 0 ? v.fullscreenW : (desk ? desk->w : 1920);
+        const int h = v.fullscreenH > 0 ? v.fullscreenH : (desk ? desk->h : 1080);
+        const float hz = v.fullscreenHz > 0 ? v.fullscreenHz : (desk ? desk->refresh_rate : 60.0f);
+        SDL_DisplayMode mode{};
+        if (SDL_GetClosestFullscreenDisplayMode(d, w, h, hz, true, &mode)) SDL_SetWindowFullscreenMode(window, &mode);
+        else SDL_SetWindowFullscreenMode(window, nullptr);
+        SDL_SetWindowFullscreen(window, true);
+        break;
+    }
+    }
+    SDL_SyncWindow(window);
+}
+
+void App::applyPalette() {
+    PaletteParams p;
+    p.hueShiftDeg = settings.video.paletteHue;
+    p.saturation = settings.video.paletteSaturation;
+    game.setPalette(p);
+    game.setHideHmoveBars(settings.video.hideHmoveBars);
+}
+
+void App::saveSettings() {
+    settings.input = input.bindings;
+    settings.save(paths.config);
+}
+
+// ---------------------------------------------------------------------------
+// ROM / game flow
+// ---------------------------------------------------------------------------
+void App::rescanRom() { rom = findRom(paths.game); }
+
+void App::browseRom() {
+    static const SDL_DialogFileFilter filters[] = {{"Atari 2600 ROM", "a26;bin;rom"}};
+    SDL_ShowOpenFileDialog(
+        [](void* user, const char* const* files, int) {
+            auto* self = static_cast<App*>(user);
+            if (!files || !files[0]) return;
+            const auto src = pathFromUtf8(files[0]);
+            std::error_code ec;
+            std::filesystem::copy_file(src, self->paths.game / src.filename(),
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            self->rescanRom();
+        },
+        this, window, filters, 1, nullptr, false);
+}
+
+void App::openFolder(const std::filesystem::path& p) {
+    const std::string url = "file:///" + pathToUtf8(p);
+    SDL_OpenURL(url.c_str());
+}
+
+void App::startGame() {
+    if (rom.data4k.empty()) return;
+    if (!game.start(rom, players)) return;
+    applyPalette();
+    audio.clear();
+    emuAccum_ = 0;
+    screen = Screen::Playing;
+    menuOpen = false;
+    paused = false;
+}
+
+void App::backToLauncher() {
+    game.stop();
+    audio.clear();
+    screen = Screen::Launcher;
+    menuOpen = false;
+    SDL_SetWindowRelativeMouseMode(window, false);
+    SDL_ShowCursor();
+}
+
+std::filesystem::path App::slotPath(int slot) const {
+    return paths.states / ("slot" + std::to_string(slot) + ".rrstate");
+}
+
+void App::saveState() {
+    if (!game.active()) return;
+    const int slot = settings.game.saveSlot;
+    char msg[128];
+    if (game.saveState(slotPath(slot)) == StateResult::Ok) SDL_snprintf(msg, sizeof(msg), tr("osd.saved"), slot);
+    else SDL_snprintf(msg, sizeof(msg), "%s", "Save failed");
+    osd(msg);
+}
+
+void App::loadState() {
+    if (!game.active()) return;
+    const int slot = settings.game.saveSlot;
+    char msg[128];
+    switch (game.loadState(slotPath(slot))) {
+    case StateResult::Ok: SDL_snprintf(msg, sizeof(msg), tr("osd.loaded"), slot); audio.clear(); break;
+    case StateResult::Empty: SDL_snprintf(msg, sizeof(msg), tr("osd.no_state"), slot); break;
+    default: SDL_snprintf(msg, sizeof(msg), tr("osd.bad_state"), slot); break;
+    }
+    osd(msg);
+}
+
+void App::screenshot() { wantScreenshot_ = true; }
+
+void App::osd(const std::string& text, double seconds) {
+    osdText = text;
+    osdUntil = nowSeconds() + seconds;
+}
+
+// ---------------------------------------------------------------------------
+// Events / input
+// ---------------------------------------------------------------------------
+void App::handleEvents() {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        // While rebinding, raw input goes to the capture, not to ImGui.
+        if (input.capturing()) {
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                input.cancelCapture();
+                bindingPlayer = -1;
+                continue;
+            }
+            input.handleEvent(e);
+            Binding b;
+            if (input.takeCaptured(b) && bindingPlayer >= 0) {
+                input.bindings.map[bindingPlayer][bindingAction][bindingSlot] = b;
+                bindingPlayer = -1;
+                saveSettings();
+            }
+            if (e.type == SDL_EVENT_QUIT) quit = true;
+            continue;
+        }
+        ImGui_ImplSDL3_ProcessEvent(&e);
+        input.handleEvent(e);
+        switch (e.type) {
+        case SDL_EVENT_QUIT: quit = true; break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = true; break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: focused = false; break;
+        case SDL_EVENT_WINDOW_RESIZED:
+            if (settings.video.windowMode == WindowMode::Windowed && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED)) {
+                settings.video.windowW = e.window.data1;
+                settings.video.windowH = e.window.data2;
+            }
+            break;
+        case SDL_EVENT_DROP_FILE: {
+            const RomInfo r = loadRom(pathFromUtf8(e.drop.data));
+            if (!r.data4k.empty()) {
+                std::error_code ec;
+                std::filesystem::copy_file(r.path, paths.game / r.path.filename(),
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                rescanRom();
+            }
+            break;
+        }
+        default: break;
+        }
+    }
+
+    input.beginFrame();
+    if (input.capturing()) return;
+
+    // Global hotkeys
+    if (input.pressed(0, Action::Fullscreen)) {
+        auto& wm = settings.video.windowMode;
+        wm = (wm == WindowMode::Windowed) ? WindowMode::Borderless : WindowMode::Windowed;
+        applyWindowMode();
+        saveSettings();
+    }
+    if (input.pressed(0, Action::ToggleFps)) {
+        settings.video.showFps = !settings.video.showFps;
+        saveSettings();
+    }
+    if (input.pressed(0, Action::Screenshot)) screenshot();
+
+    if (screen == Screen::Playing) {
+        if (input.pressed(0, Action::Menu)) menuOpen = !menuOpen;
+        if (!menuOpen) {
+            if (input.pressed(0, Action::Pause)) paused = !paused;
+            if (input.pressed(0, Action::SaveState)) saveState();
+            if (input.pressed(0, Action::LoadState)) loadState();
+            if (input.pressed(0, Action::NextSlot) || input.pressed(0, Action::PrevSlot)) {
+                int& s = settings.game.saveSlot;
+                s = (s + (input.pressed(0, Action::NextSlot) ? 1 : 9)) % 10;
+                char msg[64];
+                SDL_snprintf(msg, sizeof(msg), tr("osd.slot"), s);
+                osd(msg);
+            }
+        }
+        // Hide the cursor while flying; capture it only if mouse steering is bound.
+        bool mouseAxis = false;
+        for (const auto& pl : input.bindings.map)
+            for (const auto& act : pl)
+                for (const auto& b : act) mouseAxis = mouseAxis || b.type == Binding::Type::MouseAxis;
+        const bool flying = !menuOpen && focused;
+        SDL_SetWindowRelativeMouseMode(window, flying && mouseAxis);
+        if (flying) SDL_HideCursor(); else SDL_ShowCursor();
+    }
+}
+
+ConsoleInput App::buildConsoleInput() const {
+    ConsoleInput ci;
+    for (int p = 0; p < 2; ++p) {
+        ci.port[p].up = input.down(p, Action::Up);
+        ci.port[p].down = input.down(p, Action::Down);
+        ci.port[p].left = input.down(p, Action::Left);
+        ci.port[p].right = input.down(p, Action::Right);
+        ci.port[p].fire = input.down(p, Action::Fire);
+    }
+    ci.reset = input.down(0, Action::Start);
+    ci.select = input.down(0, Action::Select);
+    ci.difficultyA[0] = settings.game.difficultyA[0];
+    ci.difficultyA[1] = settings.game.difficultyA[1];
+    ci.colorTv = settings.game.colorTv;
+    return ci;
+}
+
+void App::updateGame(double dt) {
+    if (screen != Screen::Playing || !game.active()) return;
+    const bool focusPause = !focused && settings.game.pauseOnFocusLoss;
+    if (menuOpen || paused || focusPause) {
+        emuAccum_ = 0;
+        return;
+    }
+    // Fixed-timestep emulation at the ROM's real frame rate. The rate is nudged
+    // by +-0.5% to keep the audio queue near its target (dynamic rate control).
+    const double target = settings.audio.bufferMs / 1000.0;
+    const double q = audio.queuedSeconds();
+    double rate = game.frameRate();
+    if (q < target * 0.5) rate *= 1.005;
+    else if (q > target * 1.5) rate *= 0.995;
+    const bool ff = input.down(0, Action::FastForward);
+    emuAccum_ += dt * (ff ? 4.0 : 1.0);
+    const double frameDur = 1.0 / rate;
+
+    int ran = 0;
+    const ConsoleInput ci = buildConsoleInput();
+    while (emuAccum_ >= frameDur && ran < (ff ? 8 : 4)) {
+        game.runFrame(ci);
+        const bool silent = ff || (!focused && settings.audio.muteWhenUnfocused);
+        audio.push(game.audio(), settings.audio, silent);
+        game.clearAudio();
+        emuAccum_ -= frameDur;
+        ++ran;
+    }
+    if (emuAccum_ > frameDur * 4) emuAccum_ = 0;  // fell behind: don't spiral
+    if (ran) renderer.upload(game.frame().data(), GameSession::kOutW, GameSession::kOutH);
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+void App::render() {
+    int fbW = 0, fbH = 0;
+    SDL_GetWindowSizeInPixels(window, &fbW, &fbH);
+
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+
+    if (screen == Screen::Playing) {
+        renderer.draw(fbW, fbH, settings.video);
+        if (menuOpen) ui::drawPauseMenu(*this);
+    } else {
+        gl::Viewport(0, 0, fbW, fbH);
+        gl::ClearColor(0.05f, 0.07f, 0.12f, 1.0f);
+        gl::Clear(GL_COLOR_BUFFER_BIT);
+        ui::drawLauncher(*this);
+    }
+    ui::drawOverlay(*this);
+
+    ImGui::Render();
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    if (wantScreenshot_) {
+        wantScreenshot_ = false;
+        const auto px = renderer.readback(fbW, fbH);
+        char name[64];
+        const std::time_t tt = std::time(nullptr);
+        std::strftime(name, sizeof(name), "riverraid_%Y%m%d_%H%M%S.png", std::localtime(&tt));
+        if (writePngRgba(paths.screenshots / name, fbW, fbH, px.data())) osd(tr("osd.screenshot"));
+    }
+    SDL_GL_SwapWindow(window);
+
+    // FPS counter (presented frames)
+    ++fpsFrames_;
+    const double n = nowSeconds();
+    if (fpsTimer_ == 0) fpsTimer_ = n;
+    if (n - fpsTimer_ >= 0.5) {
+        fps = fpsFrames_ / (n - fpsTimer_);
+        frameMs = 1000.0 / std::max(1.0, fps);
+        fpsFrames_ = 0;
+        fpsTimer_ = n;
+    }
+}
+
+} // namespace rr
