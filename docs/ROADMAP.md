@@ -137,6 +137,33 @@ separadas):
   7. ⏳ Save states incluindo o estado da camada co-op.
 - 💡 Co-op online (rollback) no futuro: o núcleo é determinístico e serializável.
 
+### Análise do remake (REA/Ghidra, 2026-12-10)
+
+O `River_Raid.exe` do remake é GameMaker: Studio 1.x compilado com YYC: a lógica é x86 nativa e
+os nomes dos scripts ficam numa tabela (nome → função). Para a análise foram decompilados
+`CreatePlayerJet`, `DestroyPlayerJet` e `ScoreHit`. Abaixo estão só as **regras de jogo**, em
+palavras nossas. Nenhum código ou asset do remake entra no repositório.
+
+- Cada jato é uma instância própria com placar e vidas próprios. O HUD mostra os dois.
+- Os pontos por alvo são os mesmos do Atari (navio 30, helicóptero 60, combustível 80, jato 100,
+  ponte 500). Existe um caso de ponte valendo 250, provavelmente quando os dois jogadores atingem
+  a ponte ao mesmo tempo ou em um dos modos.
+- Vida extra a cada 10.000 pontos: o remake compara `pontos/10000` antes e depois do acerto. Em
+  um modo (Joint), os **dois** jogadores ganham a vida; no outro, só quem marcou.
+- O placar trava em 999.999.
+- Quando um jato é destruído, o remake toca um entre três sons de explosão e, em certas
+  condições, destrói também o jato parceiro (modo em que os dois dependem um do outro).
+- A ROM do Atari guarda o acerto do míssil em `hitEnemyIdx` ($E2). A lógica pós-kernel lê esse
+  valor, troca a forma do objeto por explosão e soma os pontos (com a vida extra a cada 10.000
+  pelo ponteiro de vidas). É o ponto de injeção do míssil do jato 2.
+
+Decisões para a nossa implementação:
+- **Joint**: 2 jatos, rolagem compartilhada (sobe se qualquer um acelera; desacelera se algum
+  freia e ninguém acelera), combustível compartilhado (é o da ROM), placares separados, vidas
+  separadas, vida extra para os dois a cada 10.000 pontos do time.
+- **Own It**: igual, mas a vida extra vai só para quem marcou.
+- **Escort**: a confirmar (o objeto `objVIP` sugere escoltar um alvo, não um ala da IA).
+
 ## Fase 4: Renderizador HD ⏳
 
 - ⏳ Reconstruir a cena a partir da RAM (`blockLst`, `XPos1Lst`, `State1Lst`, `Shape1IdLst`,
