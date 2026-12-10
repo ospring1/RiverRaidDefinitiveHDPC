@@ -79,6 +79,18 @@ Collisions are detected by the TIA hardware once per displayed block and stored 
 which the game logic consumes after the frame. That is the natural place to inject the second
 jet's hits in co-op.
 
+### Co-op hook points (4K ROM offsets, run before the instruction)
+
+| Offset | Instruction read | Co-op use |
+|---|---|---|
+| $06B3 | load of the hit-enemy index ($E2) | inject the overlay jet's missile hit |
+| $05F3 | load of the collided-enemy index ($E8) | ROM jet hit an enemy/bridge while the partner flies: swap pilots, the enemy still explodes |
+| $062D | load of the bank-crash flag ($E4) | ROM jet hit the bank while the partner flies: swap pilots |
+| $05AB | load of the lives pointer ($C0) before a new jet | point it at the lives of the pilot who continues (0 = game over) |
+
+The per-scanline block tag ($DE sampled after each CPU step, `Tia::frameLineTag`) maps a screen row
+to the object block drawn there, so software collisions can name the object they touched.
+
 ## Save-state format
 
 `save/states/slotN.rrstate`: magic `RRPCST01`, the 32-character MD5 of the ROM, a 32-bit length,

@@ -591,11 +591,13 @@ void drawCoopHud(App& app) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     char p1[64], p2[64];
-    std::snprintf(p1, sizeof(p1), "P1  %06u   x%d", c.state.p1Score, c.p1Lives(app.game.machine()));
-    if (c.state.p2.lives > 0 || c.state.p2.alive)
-        std::snprintf(p2, sizeof(p2), "P2  %06u   x%d", c.state.p2.score, c.state.p2.lives);
-    else
-        std::snprintf(p2, sizeof(p2), "P2  %06u   %s", c.state.p2.score, tr("coop.out"));
+    char* out[2] = {p1, p2};
+    for (int p = 0; p < 2; ++p) {
+        if (c.state.out[p])
+            std::snprintf(out[p], 64, "P%d  %06u   %s", p + 1, c.state.score[p], tr("coop.out"));
+        else
+            std::snprintf(out[p], 64, "P%d  %06u   x%d", p + 1, c.state.score[p], c.state.lives[p]);
+    }
     const float y = vp->Pos.y + vp->Size.y - ImGui::GetFontSize() - 14;
     auto box = [&](const char* s, float x, ImU32 col) {
         const ImVec2 ts = ImGui::CalcTextSize(s);

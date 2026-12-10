@@ -140,7 +140,18 @@ Pendente:
   - Tiro do P2: o acerto é injetado no byte de acerto da ROM (`$E2`) no ponto em que a ROM o lê
     (`$F6B3`). Assim, explosão, som e pontuação são os originais, e os pontos vão para quem acertou.
   - Velocidade compartilhada: qualquer um acelera; só desacelera se ninguém estiver acelerando.
-  - Combustível compartilhado (o da ROM). P2 tem vidas próprias (3); P1 usa as vidas da ROM.
+  - **A fase só reinicia quando os dois morrem.** Se o jogador que pilota o jato da ROM bate
+    (margem, inimigo ou ponte) enquanto o outro está vivo (já renasceu), os papéis trocam: o
+    sobrevivente assume o jato da ROM, na posição onde estava voando, e o que bateu vira o jato
+    simulado, explodindo no lugar da batida e renascendo 2,5 s depois. Quem pilota o jato da ROM
+    aparece na própria cor (o P2 continua verde). Ganchos usados: `$F5F3` (leitura de
+    `collidedEnemy`), `$F62D` (leitura de `PFCrashFlag`) e `$F5AB` (decremento de vidas quando um
+    jato novo entra). Combustível zerado continua derrubando os dois (o tanque é compartilhado).
+  - Combustível compartilhado (o da ROM). Cada jogador tem vidas próprias (3 de reserva); a ROM
+    mostra as vidas de quem pilota o jato dela. Game over só quando os dois ficam sem vidas.
+  - Teste determinístico `rr_cooptest <rom> --script P:F0-F1:TECLAS` (com piloto automático `A`):
+    verificado P1 bate → P2 assume sem reiniciar; P1 renasce; P2 bate → P1 assume de novo; o P2
+    morrer sozinho não reinicia; os dois mortos → a fase reinicia.
   - **Equipe**: a cada 10.000 pontos do time, o P2 ganha uma vida (o P1 já ganha pela ROM).
     **Rivais**: o P2 ganha vida a cada 10.000 dos próprios pontos.
   - HUD nos cantos inferiores: placar e vidas de cada jogador.
@@ -156,7 +167,6 @@ Pendente:
 ### Pendente
 - ⏳ Medidor de combustível separado por jogador (como no print de referência), se quisermos o modo
   "Rivais" mais fiel.
-- ⏳ Quando o P1 perde a última vida, a ROM encerra o jogo mesmo que o P2 ainda tenha vidas.
 - ⏳ O jato do P2 não inclina ao virar (usa só o sprite reto).
 - ⏳ Míssil do P2 em linha reta (o da ROM é guiado na dificuldade B).
 - ⏳ Modo Escolta (1 jogador): definir as regras.

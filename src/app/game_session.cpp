@@ -52,7 +52,7 @@ void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
         if (p.up) swcha &= uint8_t(~(0x10 >> shift));
     };
     PlayerPort romP1 = in.port[0];
-    if (coop_.active()) coop_.preFrame(romP1, in.port[1]);
+    if (coop_.active()) coop_.preFrame(romP1, in.port[0], in.port[1]);
     port(romP1, 0);
     if (!coop_.active()) port(in.port[1], 4);
 
@@ -156,7 +156,7 @@ void GameSession::convertFrame() {
             std::fill(row + ext + Tia::kWidth, row + w, right);
         }
     }
-    coop_.draw(rgba_, w, h, ext, y0);
+    coop_.draw(rgba_, w, h, ext, y0, *vcs_, palette_);
 }
 
 StateResult GameSession::saveState(const std::filesystem::path& file) const {

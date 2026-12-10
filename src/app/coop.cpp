@@ -13,23 +13,33 @@ namespace {
 // River Raid memory use (facts about the ROM, see docs/TECHNICAL.md).
 constexpr uint8_t kBlockTag = 0xDE;    // kernel block counter while drawing
 constexpr uint8_t kHitIdx = 0xE2;      // block index hit by the missile ($FF = none)
+constexpr uint8_t kPFCrash = 0xE4;     // jet crashed into the river bank ($FF = no)
+constexpr uint8_t kCollided = 0xE8;    // block index the jet collided with ($FF = none)
 constexpr uint8_t kShapeList = 0xA0;   // per-block object id
 constexpr uint8_t kPlayerX = 0xB3;
 constexpr uint8_t kFuelHi = 0xB7, kFuelLo = 0xB8;
-constexpr uint8_t kLivesPtr = 0xC0;
-constexpr uint8_t kGameMode = 0xC6;    // 0 running, $FF game over, else intro scroll
+constexpr uint8_t kLivesPtr = 0xC0;    // lives digit pointer (digits are 8 bytes apart)
+constexpr uint8_t kGameMode = 0xC6;    // 0 running, $FF game over, else intro / explosion
 constexpr uint8_t kScorePtr = 0xCD;    // 6 digit pointers (lo, hi)
+constexpr uint8_t kPlayerColor = 0xEF;
 constexpr uint8_t kSoundId = 0xF8, kSoundCnt = 0xF9, kExplodeSound = 0xFA;
-constexpr uint16_t kHitCheckPc = 0x06B3;  // where the ROM reads kHitIdx after the kernel
+constexpr uint8_t kDigitSpace = 0x58;  // blank digit
 
-constexpr int kIdPlane = 4, kIdBridge = 8, kIdFuel = 10;
+// ROM addresses (4K offsets) where the hooks run, before the instruction executes.
+constexpr uint16_t kPcEnemyCheck = 0x05F3;  // reads kCollided after the kernel
+constexpr uint16_t kPcBankCheck = 0x062D;   // reads kPFCrash
+constexpr uint16_t kPcLivesDec = 0x05AB;    // takes a life when a new jet scrolls in
+constexpr uint16_t kPcHitCheck = 0x06B3;    // reads kHitIdx
+
+constexpr int kIdPlane = 4, kIdBridge = 8, kIdHouse = 9, kIdFuel = 10;
 constexpr int kBlocks = 6;
 constexpr int kHudTop = 201;           // first frame row of the status bar
 constexpr int kJetWidth = 8;
 constexpr int kMissileSpeed = 6;       // rows per frame, same as the ROM's missile
 constexpr int kMissileLen = 6;
+constexpr int kMaxLives = 8;
 
-// RGBA (R in the low byte), our own colours for player 2.
+// RGBA (R in the low byte), our own colours.
 constexpr uint32_t kP2Color = 0xFF14FF39u;     // fluorescent green (57, 255, 20)
 constexpr uint32_t kFireA = 0xFF28A0FFu;       // orange
 constexpr uint32_t kFireB = 0xFF5AF0FFu;       // yellow
@@ -38,7 +48,7 @@ uint32_t romScore(const Atari2600& m) {
     uint32_t s = 0;
     for (int i = 0; i < 6; ++i) {
         const uint8_t lo = m.ram(uint8_t(kScorePtr + 2 * i));
-        s = s * 10 + (lo < 0x50 ? lo / 8 : (lo == 0x50 ? 9 : 0));  // digits are 8 bytes apart
+        s = s * 10 + (lo < 0x50 ? lo / 8 : (lo == 0x50 ? 9 : 0));
     }
     return s;
 }
@@ -47,48 +57,119 @@ uint32_t romScore(const Atari2600& m) {
 constexpr uint8_t kFallbackJet[] = {0x10, 0x10, 0x38, 0x38, 0x7C, 0xFE, 0xFE, 0x92, 0x10, 0x38, 0x7C, 0x54};
 } // namespace
 
+// ---------------------------------------------------------------------------
+// ROM hooks
+// ---------------------------------------------------------------------------
 void Coop::attach(Atari2600& vcs) {
     vcs.setLineTagAddress(kBlockTag);
-    vcs.addHook(kHitCheckPc, [this](Atari2600& m) {
+
+    // Overlay jet's missile hit -> the ROM explodes the object and scores it.
+    vcs.addHook(kPcHitCheck, [this](Atari2600& m) {
         if (!active()) return;
         if (state.pendingHit >= 0 && (m.ram(kHitIdx) & 0x80)) {
             m.setRam(kHitIdx, uint8_t(state.pendingHit));
-            state.injected = true;
+            state.hitOwner = overlayPilot();
         }
         state.pendingHit = -1;  // a stale hit could point at another object later
     });
+
+    // ROM jet hit an enemy or bridge while the other player still flies:
+    // the enemy still explodes (and scores) but the section goes on.
+    vcs.addHook(kPcEnemyCheck, [this](Atari2600& m) {
+        if (!active() || !state.running) return;
+        const uint8_t b = m.ram(kCollided);
+        if (b & 0x80 || b >= kBlocks) return;
+        const int id = m.ram(uint8_t(kShapeList + b));
+        if (id < kIdPlane || id > kIdBridge || !overlayFlying()) return;  // fuel/explosions: ROM
+        const int dying = state.romPilot;
+        swapOnRomDeath(m);
+        m.setRam(kCollided, 0xFF);
+        if (m.ram(kHitIdx) & 0x80) {
+            m.setRam(kHitIdx, b);
+            state.hitOwner = dying;
+        }
+    });
+
+    // ROM jet hit the river bank while the other player still flies.
+    vcs.addHook(kPcBankCheck, [this](Atari2600& m) {
+        if (!active() || !state.running) return;
+        if ((m.ram(kPFCrash) & 0x80) || !overlayFlying()) return;
+        swapOnRomDeath(m);
+        m.setRam(kPFCrash, 0xFF);
+    });
+
+    // Both players were down and a new jet scrolls in: the ROM takes a life
+    // from its counter here. Point it at the pilot who continues (or at 0 for
+    // game over when nobody has lives left).
+    vcs.addHook(kPcLivesDec, [this](Atari2600& m) {
+        if (!active()) return;
+        if (state.out[state.romPilot] && !state.out[overlayPilot()]) state.romPilot = overlayPilot();
+        const int p = state.romPilot;
+        if (state.out[p]) { m.setRam(kLivesPtr, 0); return; }        // -> game over
+        m.setRam(kLivesPtr, uint8_t(std::min(state.lives[p] + 1, 9) * 8));  // ROM subtracts 1
+    });
 }
 
+bool Coop::overlayFlying() const {
+    return state.jet.alive && !state.out[overlayPilot()];
+}
+
+void Coop::playerDown(int p) {
+    if (state.lives[p] > 0) --state.lives[p];
+    else state.out[p] = true;
+}
+
+void Coop::addLife(int p) {
+    if (!state.out[p]) state.lives[p] = std::min(state.lives[p] + 1, kMaxLives);
+}
+
+void Coop::swapOnRomDeath(Atari2600& m) {
+    const int dying = state.romPilot;
+    CoopJet& j = state.jet;
+    const int romLeft = int(m.ram(kPlayerX)) + 1;   // the ROM draws its jet 1 px right of X
+    // The survivor takes over the ROM's jet where they were flying.
+    m.setRam(kPlayerX, uint8_t(std::clamp(int(std::lround(j.x)) - 1, 0, 255)));
+    state.romPilot = 1 - dying;
+    // The crashed player becomes the overlay jet, exploding where they crashed.
+    j.x = float(romLeft);
+    j.vx = 0;
+    j.alive = false;
+    j.missile = false;
+    j.invulnerable = 0;
+    j.explodeTimer = 48;
+    j.respawnTimer = 150;
+    playerDown(dying);
+    if (m.ram(kExplodeSound) < 23) m.setRam(kExplodeSound, 23);
+}
+
+// ---------------------------------------------------------------------------
 void Coop::reset() {
     state = CoopState{};
-    state.p2.lives = 3;
 }
 
 void Coop::afterStateLoad() {
     state.pendingHit = -1;
-    state.injected = false;
-    state.p2.missile = false;
-    state.p2.invulnerable = 120;
+    state.hitOwner = -1;
+    state.jet.missile = false;
+    state.jet.invulnerable = 120;
     state.running = false;  // re-synchronised (and repositioned) on the next frame
 }
 
-int Coop::p1Lives(const Atari2600& vcs) const {
-    const uint8_t lo = vcs.ram(kLivesPtr);
-    return lo < 0x50 ? lo / 8 : 0;
-}
-
-void Coop::preFrame(PlayerPort& romPort, const PlayerPort& p2) {
-    up_ = p2.up; down_ = p2.down; left_ = p2.left; right_ = p2.right; fire_ = p2.fire;
-    romLeftRight_ = romPort.left || romPort.right;
+void Coop::preFrame(PlayerPort& romPort, const PlayerPort& p1, const PlayerPort& p2) {
+    const PlayerPort& romIn = state.romPilot == 0 ? p1 : p2;
+    const PlayerPort& ovIn = state.romPilot == 0 ? p2 : p1;
+    up_ = ovIn.up; down_ = ovIn.down; left_ = ovIn.left; right_ = ovIn.right; fire_ = ovIn.fire;
+    romLeftRight_ = romIn.left || romIn.right;
+    romPort = romIn;
     if (!state.running) {
         // Before take-off the ROM waits for any joystick input: either player starts it.
-        romPort.up |= p2.up; romPort.down |= p2.down; romPort.fire |= p2.fire;
+        romPort.up |= ovIn.up; romPort.down |= ovIn.down; romPort.fire |= ovIn.fire;
         return;
     }
-    if (!state.p2.alive) return;
+    if (!overlayFlying()) return;
     // Shared scroll speed: anyone can accelerate; slow down only if nobody accelerates.
-    const bool up = romPort.up || p2.up;
-    const bool down = (romPort.down || p2.down) && !up;
+    const bool up = romIn.up || ovIn.up;
+    const bool down = (romIn.down || ovIn.down) && !up;
     romPort.up = up;
     romPort.down = down;
 }
@@ -137,24 +218,26 @@ void Coop::parkSymmetric(Atari2600& vcs) {
     const int w = spriteH_ ? spriteW_ : 7;
     const int gap = 4;
     const int centre2 = l + r + 1;                    // twice the river centre
-    const int p1Left = (centre2 - gap) / 2 - w;
-    const int p2Left = (centre2 + gap + 1) / 2;
-    if (p1Left < l || p2Left + w - 1 > r) return;     // too narrow: keep the defaults
-    vcs.setRam(kPlayerX, uint8_t(p1Left - 1));        // the ROM draws its jet 1 px right of X
-    p2Slot_ = p2Left;
-    CoopJet& j = state.p2;
-    j.x = float(p2Left);
+    const int leftJet = (centre2 - gap) / 2 - w;
+    const int rightJet = (centre2 + gap + 1) / 2;
+    if (leftJet < l || rightJet + w - 1 > r) return;  // too narrow: keep the defaults
+    // Player 1 always takes the left slot and player 2 the right one.
+    const int romX = state.romPilot == 0 ? leftJet : rightJet;
+    const int ovX = state.romPilot == 0 ? rightJet : leftJet;
+    vcs.setRam(kPlayerX, uint8_t(romX - 1));          // the ROM draws its jet 1 px right of X
+    p2Slot_ = ovX;
+    CoopJet& j = state.jet;
+    j.x = float(ovX);
     j.vx = 0;
     j.missile = false;
     j.explodeTimer = 0;
     j.respawnTimer = 0;
-    j.alive = j.lives > 0;
+    j.alive = !state.out[overlayPilot()];
     j.invulnerable = 0;
 }
 
 void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
-    CoopJet& j = state.p2;
-    // Spawn beside player 1 (right side first, then left), never on the bank.
+    CoopJet& j = state.jet;
     const Tia& t = vcs.tia;
     // Left edge of the ROM's jet on screen: use the drawn sprite when visible,
     // otherwise the ROM's X (which is one pixel left of the drawn jet).
@@ -175,13 +258,13 @@ void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
             if (row < 0 || row >= t.frameLines) continue;
             for (int c = -1; c <= kJetWidth; ++c) {
                 const int px = std::clamp(x + c, 0, Tia::kWidth - 1);
-                if (t.frameLayers[row * Tia::kWidth + px] & (L_PF | L_P1)) return false;
+                if (t.frameLayers[row * Tia::kWidth + px] & (L_PF | L_P1 | L_P0)) return false;
             }
         }
         return true;
     };
-    // Player 2's fixed slot (from the take-off position) when it is clear;
-    // otherwise the nearest clear spot beside player 1 (islands, narrow river).
+    // The fixed slot (from the take-off position) when it is clear; otherwise
+    // the nearest clear spot beside the ROM jet (islands, narrow river).
     int spawn = p1;
     if (p2Slot_ >= 0 && freeAt(p2Slot_)) spawn = p2Slot_;
     else
@@ -192,27 +275,26 @@ void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
     j.missile = false;
     j.explodeTimer = 0;
     j.respawnTimer = 0;
-    j.alive = j.lives > 0;
+    j.alive = !state.out[overlayPilot()];
     j.invulnerable = protectFrames;
 }
 
-void Coop::addLife() { state.p2.lives = std::min(state.p2.lives + 1, 9); }
-
-void Coop::crash(Atari2600& vcs) {
-    CoopJet& j = state.p2;
+void Coop::overlayCrash(Atari2600& vcs) {
+    CoopJet& j = state.jet;
     j.alive = false;
     j.missile = false;
     j.explodeTimer = 48;
     j.respawnTimer = 150;
-    j.lives = std::max(0, j.lives - 1);
+    playerDown(overlayPilot());
     if (vcs.ram(kExplodeSound) < 23) vcs.setRam(kExplodeSound, 23);  // ROM's explosion noise
 }
 
+// ---------------------------------------------------------------------------
 void Coop::postFrame(Atari2600& vcs) {
     if (!active()) return;
     ++state.frame;
     const Tia& t = vcs.tia;
-    CoopJet& j = state.p2;
+    CoopJet& j = state.jet;
 
     // --- game flow -------------------------------------------------------
     const uint8_t mode = vcs.ram(kGameMode);
@@ -222,35 +304,43 @@ void Coop::postFrame(Atari2600& vcs) {
     // --- scoring: points earned this frame go to whoever caused them ------
     const uint32_t team = romScore(vcs);
     if (team > state.teamScore) {
-        const uint32_t diff = team - state.teamScore;
-        if (state.injected) {
-            const uint32_t before = j.score;
-            j.score += diff;
-            if (rules_ == CoopRules::OwnIt && j.score / 10000 > before / 10000) addLife();
-        } else {
-            state.p1Score += diff;
-        }
-        if (rules_ == CoopRules::Joint && team / 10000 > state.teamScore / 10000) addLife();
+        const int owner = state.hitOwner >= 0 ? state.hitOwner : state.romPilot;
+        const uint32_t before = state.score[owner];
+        state.score[owner] += team - state.teamScore;
+        if (rules_ == CoopRules::OwnIt && state.score[owner] / 10000 > before / 10000) addLife(owner);
+        if (rules_ == CoopRules::Joint && team / 10000 > state.teamScore / 10000) { addLife(0); addLife(1); }
     } else if (team < state.teamScore) {
-        state.p1Score = team;  // score went back (new game / load): resync
-        j.score = 0;
+        state.score[0] = team;  // score went back (load / reset): resync
+        state.score[1] = 0;
     }
     state.teamScore = team;
-    state.injected = false;
+    state.hitOwner = -1;
 
     const bool running = mode == 0;
+    if (state.running && !running && mode != 0xFF) {
+        // The ROM's jet went down for real (nobody else flying, or out of fuel,
+        // which is shared): the section restarts.
+        playerDown(state.romPilot);
+        if (j.alive) {           // out of fuel: the overlay jet goes down too
+            j.alive = false;
+            j.explodeTimer = 48;
+            playerDown(overlayPilot());
+        }
+        j.respawnTimer = 0;
+    }
     captureSprite(vcs);
-    // New life / section restart. If the jets were parked side by side, they
-    // simply take off from there.
+    // New jet after a restart: take off from the parked (symmetric) position.
     if (running && !state.running && !state.parked) respawnNear(vcs, 90);
     state.running = running;
     if (!running) {
         j.missile = false;
-        // While the ROM shows the jet waiting for take-off, park player 2 beside it.
+        if (j.explodeTimer > 0) --j.explodeTimer;
+        // While the ROM shows the jet waiting for take-off, park the other jet beside it.
         int p0 = 0;
         for (int y = jetTop_; y < std::min(jetTop_ + 14, t.frameLines); ++y)
             for (int x = 0; x < Tia::kWidth; ++x) p0 += (t.frameLayers[y * Tia::kWidth + x] & L_P0) ? 1 : 0;
-        state.parked = p0 >= 10 && j.lives > 0;
+        if (state.out[state.romPilot] && !state.out[overlayPilot()]) state.romPilot = overlayPilot();
+        state.parked = p0 >= 10 && !state.out[overlayPilot()] && mode != 0xFF;
         if (state.parked) {
             respawnNear(vcs, 0);   // fallback position (also when the river is narrow)
             parkSymmetric(vcs);
@@ -259,10 +349,14 @@ void Coop::postFrame(Atari2600& vcs) {
     }
     state.parked = false;
 
-    // --- dead: explosion, then respawn next to player 1 -------------------
+    // The ROM shows the current pilot's reserve lives (overrides its own bonus logic).
+    const int shown = state.lives[state.romPilot];
+    vcs.setRam(kLivesPtr, shown > 0 ? uint8_t(std::min(shown, 9) * 8) : kDigitSpace);
+
+    // --- overlay jet down: explosion, then respawn next to the ROM jet ----
     if (!j.alive) {
         if (j.explodeTimer > 0) --j.explodeTimer;
-        if (j.respawnTimer > 0 && --j.respawnTimer == 0 && j.lives > 0) respawnNear(vcs, 120);
+        if (j.respawnTimer > 0 && --j.respawnTimer == 0 && !state.out[overlayPilot()]) respawnNear(vcs, 120);
         return;
     }
     if (j.invulnerable > 0) --j.invulnerable;
@@ -306,7 +400,7 @@ void Coop::postFrame(Atari2600& vcs) {
                 const int b = blockAt(row);
                 if (b >= 0) {
                     const int id = vcs.ram(uint8_t(kShapeList + b));
-                    if (id >= kIdPlane && id != 9) state.pendingHit = b;  // houses are scenery
+                    if (id >= kIdPlane && id != kIdHouse) state.pendingHit = b;  // houses are scenery
                 }
                 j.missile = false;
             } else if (l & L_PF) {
@@ -315,7 +409,7 @@ void Coop::postFrame(Atari2600& vcs) {
         }
     }
 
-    // --- jet collisions --------------------------------------------------
+    // --- overlay jet collisions ------------------------------------------
     const uint8_t* shape = spriteH_ ? sprite_.data() : kFallbackJet;
     const int h = spriteH_ ? spriteH_ : int(sizeof(kFallbackJet));
     const int ix = int(std::lround(j.x));
@@ -331,11 +425,11 @@ void Coop::postFrame(Atari2600& vcs) {
                 if (id == kIdFuel) refuel = true;
                 else if (id >= kIdPlane && id <= kIdBridge && j.invulnerable == 0) {
                     state.pendingHit = b;   // the enemy (or bridge) explodes too
-                    crash(vcs);
+                    overlayCrash(vcs);
                     return;
                 }
             } else if ((l & L_PF) && j.invulnerable == 0) {
-                crash(vcs);
+                overlayCrash(vcs);
                 return;
             }
         }
@@ -349,23 +443,37 @@ void Coop::postFrame(Atari2600& vcs) {
     }
 }
 
-void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0) const {
-    if (!active() || !(state.running || state.parked)) return;
-    const CoopJet& j = state.p2;
+// ---------------------------------------------------------------------------
+void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0, const Atari2600& vcs,
+                const std::array<uint32_t, 128>& palette) const {
+    if (!active()) return;
+    const Tia& t = vcs.tia;
     auto put = [&](int fx, int row, uint32_t c) {
         const int px = ext + fx, py = row - y0;
         if (px >= 0 && px < w && py >= 0 && py < h) rgba[size_t(py) * w + px] = c;
     };
+    const uint32_t p1Color = palette[vcs.ram(kPlayerColor) >> 1];
+    const uint32_t colorOf[2] = {p1Color, kP2Color};
+
+    // Player 2 flying the ROM's jet: paint it in player 2's colour.
+    if (state.romPilot == 1)
+        for (int row = 0; row < std::min(t.frameLines, kHudTop); ++row)
+            for (int x = 0; x < Tia::kWidth; ++x)
+                if (t.frameLayers[row * Tia::kWidth + x] & (L_P0 | L_M0)) put(x, row, kP2Color);
+
+    if (!(state.running || state.parked || state.jet.explodeTimer > 0)) return;
+    const CoopJet& j = state.jet;
+    const uint32_t col = colorOf[overlayPilot()];
     const uint8_t* shape = spriteH_ ? sprite_.data() : kFallbackJet;
     const int sh = spriteH_ ? spriteH_ : int(sizeof(kFallbackJet));
     const int ix = int(std::lround(j.x));
 
-    if (j.alive) {
+    if (j.alive && (state.running || state.parked)) {
         const bool blink = j.invulnerable > 0 && ((j.invulnerable / 4) & 1);
         if (!blink)
             for (int r = 0; r < sh; ++r)
                 for (int c = 0; c < kJetWidth; ++c)
-                    if (shape[r] & (0x80 >> c)) put(ix + c, jetTop_ + r, kP2Color);
+                    if (shape[r] & (0x80 >> c)) put(ix + c, jetTop_ + r, col);
     } else if (j.explodeTimer > 0) {
         // Procedural debris burst (our own effect): a growing, flickering cloud.
         const int age = 48 - j.explodeTimer;
@@ -381,7 +489,7 @@ void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0) cons
             }
     }
     if (j.missile)
-        for (int k = 0; k < kMissileLen; ++k) put(int(j.missileX), int(j.missileY) + k, kP2Color);
+        for (int k = 0; k < kMissileLen; ++k) put(int(j.missileX), int(j.missileY) + k, col);
 }
 
 } // namespace rr
