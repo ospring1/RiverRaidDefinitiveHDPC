@@ -47,10 +47,11 @@ You can also drag & drop the ROM onto the window, or use **Select ROM...** in th
 | Move | Arrows / WASD | IJKL / Numpad 8456 | D-pad / left stick |
 | Fire | Space / Left mouse | Right Shift / Numpad 0 | A (South) / right trigger |
 | Start (Game Reset) | Enter / F2 | | Start |
-| Game Select | Backspace / F1 | | Back |
-| Menu | Esc | | Guide |
+| Game Select | Backspace | | Back |
+| Settings menu | F1 / Esc | | Guide |
+| 1 player / 2 players | F3 / F4 | | |
 | Save / Load state | F5 / F8 (F6/F7 change slot) | | |
-| Fullscreen / FPS / Screenshot | F11 / F3 / F12 | | |
+| Fullscreen / FPS / Screenshot | F11 / F10 / F12 | | |
 | Fast forward (hold) | Tab | | |
 
 Everything is rebindable in **Settings → Controls** (right-click a binding to clear it).

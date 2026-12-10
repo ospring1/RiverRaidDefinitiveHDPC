@@ -33,13 +33,21 @@ public:
     void stop() { vcs_.reset(); }
     bool active() const { return vcs_ != nullptr; }
 
-    void runFrame(const ConsoleInput& in);
+    // Runs one emulated frame. With runAhead > 0 the displayed frame is taken
+    // that many frames in the future (then the state is rolled back), which
+    // hides the ROM's own one-frame input delay.
+    void runFrame(const ConsoleInput& in, int runAhead = 0);
     void setPalette(const PaletteParams& p) { palette_ = makeNtscPalette(p); }
     void setHideHmoveBars(bool on) { hideHmove_ = on; }
+    // Extra source pixels added on each side to fill wide screens.
+    void setWidescreenExtend(int px) { extend_ = px < 0 ? 0 : (px > 400 ? 400 : px); }
+    // Restarts with 1 or 2 players (like flipping GAME SELECT and pressing RESET).
+    void selectPlayers(int players);
+    int players() const { return players_; }
 
-    // Display frame (RGBA, kOutW x kOutH)
-    static constexpr int kOutW = 160;
-    static constexpr int kOutH = 210;
+    // Display frame (RGBA, outW() x outH())
+    int outW() const { return outW_; }
+    int outH() const { return outH_; }
     const std::vector<uint32_t>& frame() const { return rgba_; }
     const std::vector<uint8_t>& audio() const { return vcs_->tia.audioOut; }
     void clearAudio() { vcs_->tia.audioOut.clear(); }
@@ -57,8 +65,10 @@ private:
     std::unique_ptr<Atari2600> vcs_;
     RomInfo rom_;
     std::array<uint32_t, 128> palette_ = makeNtscPalette();
-    std::vector<uint32_t> rgba_ = std::vector<uint32_t>(size_t(kOutW) * kOutH, 0xFF000000u);
-    int cropTop_ = -1;
+    std::vector<uint32_t> rgba_ = std::vector<uint32_t>(size_t(160) * 200, 0xFF000000u);
+    int outW_ = 160, outH_ = 200;
+    int extend_ = 0;
+    int cropTop_ = -1, cropBottom_ = -1;
     bool hideHmove_ = true;
     int pendingStart_ = 0;   // frames left holding RESET after start()
     int players_ = 1;

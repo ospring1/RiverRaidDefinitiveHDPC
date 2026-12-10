@@ -31,7 +31,7 @@ bool GameSession::start(const RomInfo& rom, int players) {
     return true;
 }
 
-void GameSession::runFrame(const ConsoleInput& in) {
+void GameSession::runFrame(const ConsoleInput& in, int runAhead) {
     if (!vcs_) return;
     uint8_t swcha = 0xFF;
     auto port = [&](const PlayerPort& p, int shift) {
@@ -65,35 +65,83 @@ void GameSession::runFrame(const ConsoleInput& in) {
     const uint64_t c = vcs_->cycles - lastCycles_;
     lastCycles_ = vcs_->cycles;
     if (c > 10000 && c < 40000) frameRate_ = frameRate_ * 0.9 + (kCpuHz / double(c)) * 0.1;
-    convertFrame();
+
+    if (runAhead > 0) {
+        // Keep this frame's audio, look ahead with the same input, show that
+        // frame, then roll back to the real timeline.
+        std::vector<uint8_t> audio = std::move(vcs_->tia.audioOut);
+        const std::vector<uint8_t> state = vcs_->saveState();
+        for (int i = 0; i < runAhead; ++i) vcs_->runFrame();
+        convertFrame();
+        vcs_->loadState(state);
+        vcs_->tia.audioOut = std::move(audio);
+    } else {
+        convertFrame();
+    }
+}
+
+void GameSession::selectPlayers(int players) {
+    players_ = std::clamp(players, 1, 2);
+    if (vcs_) pendingStart_ = 4;
 }
 
 void GameSession::convertFrame() {
     const Tia& t = vcs_->tia;
-    const int lines = t.frameLines;
-    // Find the first line that is not VBLANK; lock the crop once found so the
-    // picture never jumps (re-detected after a long glitch).
-    int top = -1;
-    for (int y = 0; y < lines && top < 0; ++y)
+    const int lines = std::min(t.frameLines, Tia::kMaxLines);
+    // Crop exactly to the visible (non-VBLANK) lines. Lock the crop once found so
+    // the picture never jumps; re-detect only after a large change.
+    int top = -1, bottom = -1;
+    for (int y = 0; y < lines; ++y)
         for (int x = 0; x < Tia::kWidth; ++x)
-            if (!(t.frameLayers[y * Tia::kWidth + x] & L_BLANK)) { top = y; break; }
-    if (top >= 0 && (cropTop_ < 0 || std::abs(top - cropTop_) > 12)) cropTop_ = top;
-    const int y0 = std::max(0, cropTop_ < 0 ? 40 : cropTop_ - 2);
+            if (!(t.frameLayers[y * Tia::kWidth + x] & L_BLANK)) {
+                if (top < 0) top = y;
+                bottom = y;
+                break;
+            }
+    if (top >= 0 && (cropTop_ < 0 || std::abs(top - cropTop_) > 12 || std::abs(bottom - cropBottom_) > 12)) {
+        cropTop_ = top;
+        cropBottom_ = bottom;
+    }
+    const int y0 = cropTop_ < 0 ? 40 : cropTop_;
+    const int h = cropTop_ < 0 ? 200 : std::max(16, cropBottom_ - cropTop_ + 1);
+    const int ext = extend_;
+    const int w = Tia::kWidth + 2 * ext;
+    if (w != outW_ || h != outH_) {
+        outW_ = w;
+        outH_ = h;
+        rgba_.assign(size_t(w) * h, 0xFF000000u);
+    }
 
-    for (int y = 0; y < kOutH; ++y) {
+    constexpr uint8_t kObjects = L_P0 | L_P1 | L_M0 | L_M1 | L_BL;
+    for (int y = 0; y < h; ++y) {
         const int sy = y0 + y;
-        uint32_t* dst = &rgba_[size_t(y) * kOutW];
-        if (sy >= lines || sy >= Tia::kMaxLines) {
-            std::fill(dst, dst + kOutW, 0xFF000000u);
+        uint32_t* row = &rgba_[size_t(y) * w];
+        if (sy >= lines) {
+            std::fill(row, row + w, 0xFF000000u);
             continue;
         }
+        uint32_t* dst = row + ext;
         const uint8_t* col = &t.frameColor[sy * Tia::kWidth];
         const uint8_t* lay = &t.frameLayers[sy * Tia::kWidth];
-        for (int x = 0; x < kOutW; ++x) dst[x] = (lay[x] & L_BLANK) ? 0xFF000000u : palette_[col[x] >> 1];
+        for (int x = 0; x < Tia::kWidth; ++x) dst[x] = (lay[x] & L_BLANK) ? 0xFF000000u : palette_[col[x] >> 1];
         // HMOVE "comb": the 8 leftmost pixels are blanked on lines that strobe
         // HMOVE. Optionally fill them with the neighbouring color.
-        if (hideHmove_ && (lay[0] & L_BLANK) && !(lay[8] & L_BLANK))
-            std::fill(dst, dst + 8, dst[8]);
+        const bool comb = (lay[0] & L_BLANK) && !(lay[8] & L_BLANK);
+        if (hideHmove_ && comb) std::fill(dst, dst + 8, dst[8]);
+
+        if (ext > 0) {
+            // Widescreen fill: continue the scenery colour found at each edge
+            // (skipping sprites so enemies are never smeared outwards).
+            auto edge = [&](int from, int step) -> uint32_t {
+                for (int i = 0, x = from; i < 24; ++i, x += step)
+                    if (!(lay[x] & (kObjects | L_BLANK))) return dst[x];
+                return (lay[from] & L_BLANK) ? 0xFF000000u : dst[from];
+            };
+            const uint32_t left = edge(comb ? 8 : 0, 1);
+            const uint32_t right = edge(Tia::kWidth - 1, -1);
+            std::fill(row, row + ext, left);
+            std::fill(row + ext + Tia::kWidth, row + w, right);
+        }
     }
 }
 

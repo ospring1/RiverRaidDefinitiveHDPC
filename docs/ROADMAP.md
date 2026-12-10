@@ -57,7 +57,22 @@ camadas PF/P0/P1/M0/BL por pixel para isso).
   - ✅ arrastar e soltar a ROM na janela, botão "Selecionar ROM...".
 - ✅ `--smoke-test N` (abre, joga N segundos, tira print e fecha).
 
-## Fase 2: Precisão e polimento ⏳
+## Fase 2: Precisão e polimento 🔄
+
+Feito em 2026-12-10 (retorno do primeiro teste):
+- ✅ **Widescreen (preencher a tela)**, agora o padrão: estende as bordas do cenário (margens,
+  estrada e barra de status) para qualquer proporção, sem distorcer o jogo. Os sprites nunca são
+  "arrastados" para fora (a extensão usa a cor do cenário, pulando objetos).
+- ✅ Recorte vertical exato (sem faixas pretas em cima e embaixo).
+- ✅ **F1 abre o menu** de configurações (o Esc continua funcionando); **F3 = 1 jogador,
+  F4 = 2 jogadores** (reinicia na hora, como o GAME SELECT); contador de FPS no **F10**.
+- ✅ **Input lag:** run-ahead de 1 frame (configurável 0 a 2) e modo de baixa latência
+  (`glFinish` após o swap: o driver não enfileira quadros com VSync).
+- ✅ Checkbox "Iniciar o jogo direto ao abrir o programa (pular o launcher)" na aba Jogo.
+- ✅ A escolha de 1/2 jogadores agora fica salva no `riverraid.ini`.
+- ✅ Migração automática do `riverraid.ini` antigo (`[meta] version = 2`).
+
+Pendente:
 
 - ⏳ Testar a precisão da TIA em mais casos: comparar frames com o Stella (só como referência
   visual, sem usar código dele).
@@ -84,6 +99,10 @@ separadas):
 - ⏳ **2 Player Joint**: 2 jatos ao mesmo tempo, vidas compartilhadas, combustível individual.
 - ⏳ **2 Player Own It**: cada jogador com o seu combustível, vidas e placar.
 - ⏳ **1 Player Escort**: jogador + ala controlado pela IA.
+- Referência de controles (no remake `riverridepcmulti`, menu → "2 Player Joint"): **um jogador usa
+  WASD e o outro as setas**. Nos modos co-op, o padrão do teclado será P1 = WASD + Espaço e
+  P2 = setas + Ctrl/Enter (hoje WASD e setas são os dois atalhos do jogador 1). Tudo continua
+  remapeável.
 - Plano técnico:
   1. ⏳ Mapear na ROM os endereços dos pontos de hook: fim do kernel (antes da lógica ler
      `hitEnemyIdx`/`collidedEnemy`), cálculo de combustível, morte e respawn.
@@ -133,6 +152,8 @@ separadas):
 | 9 | `Start at bridge 5` existe no config, mas não tem implementação (a ROM só tem variação 1P/2P) | baixa | aberto |
 
 Corrigidos:
+- ✅ F11 deixava barras pretas laterais e em cima/embaixo (agora Widescreen + recorte exato).
+- ✅ Input lag perceptível (run-ahead + baixa latência).
 - ✅ WSYNC escrito exatamente no fim da linha perdia uma linha inteira (placar com glifos "∩").
 - ✅ Matiz da paleta deixava o rio roxo.
 
@@ -148,3 +169,7 @@ Corrigidos:
   os inimigos e o míssil foram validados por dumps de frames.
 - Decisões: núcleo próprio em MIT (sem código GPL); co-op como camada nativa sobre a ROM;
   repositório separado em `RiverRideCodigo/`.
+- Retorno do usuário no 1º teste: barras pretas no F11, F1 deveria abrir o menu, F3/F4 para
+  1/2 jogadores, input lag, opção de iniciar direto e configurações persistentes. Tudo
+  implementado e validado: widescreen testado numa janela 1600×900 e migração do ini
+  conferida.

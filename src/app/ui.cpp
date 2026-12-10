@@ -48,11 +48,15 @@ void tabGame(App& app) {
     auto& g = app.settings.game;
     bool dirty = false;
 
+    dirty |= check("game.start_directly", app.settings.ui.skipLauncher);
+
     ImGui::TextUnformatted(tr("game.players"));
     ImGui::SameLine();
-    ImGui::RadioButton(tr("game.one_player"), &app.players, 1);
+    if (ImGui::RadioButton(tr("game.one_player"), &g.players, 1)) { dirty = true; if (app.game.active()) app.game.selectPlayers(1); }
     ImGui::SameLine();
-    ImGui::RadioButton(tr("game.two_players"), &app.players, 2);
+    if (ImGui::RadioButton(tr("game.two_players"), &g.players, 2)) { dirty = true; if (app.game.active()) app.game.selectPlayers(2); }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(F3 / F4)");
 
     // Co-op modes are implemented in the co-op layer (see docs/ROADMAP.md).
     const char* modes[] = {"game.mode.original", "game.mode.joint", "game.mode.ownit", "game.mode.escort"};
@@ -135,6 +139,11 @@ void tabVideo(App& app) {
     ImGui::EndDisabled();
     dirty |= check("video.show_fps", v.showFps);
 
+    sectionTitle("video.section_latency");
+    dirty |= sliderI("video.run_ahead", v.runAhead, 0, 2);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.run_ahead_tip"));
+    dirty |= check("video.low_latency", v.lowLatency);
+
     if (window) {
         app.applyWindowMode();
         dirty = true;
@@ -161,8 +170,11 @@ void tabGraphics(App& app) {
         }
     }
     dirty |= enumCombo("video.filter", v.filter, {"video.filter_nearest", "video.filter_sharp", "video.filter_bilinear"});
-    dirty |= enumCombo("video.aspect", v.aspect, {"video.aspect_43", "video.aspect_pixel", "video.aspect_stretch"});
+    dirty |= enumCombo("video.aspect", v.aspect,
+                       {"video.aspect_43", "video.aspect_pixel", "video.aspect_stretch", "video.aspect_wide"});
+    ImGui::BeginDisabled(v.aspect == AspectMode::Widescreen || v.aspect == AspectMode::Stretch);
     dirty |= check("video.integer_scale", v.integerScale);
+    ImGui::EndDisabled();
     if (check("video.hide_hmove", v.hideHmoveBars)) { palette = true; dirty = true; }
 
     dirty |= enumCombo("video.crt", v.crt, {"common.off", "video.crt_scanlines", "video.crt_full"});

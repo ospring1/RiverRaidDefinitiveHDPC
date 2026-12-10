@@ -9,7 +9,8 @@
 namespace rr {
 
 namespace {
-using Ini = std::map<std::string, std::map<std::string, std::string>>;
+constexpr int kConfigVersion = 2;
+using Ini =std::map<std::string, std::map<std::string, std::string>>;
 
 std::string trim(const std::string& s) {
     const auto b = s.find_first_not_of(" \t\r\n");
@@ -66,6 +67,7 @@ template <class IO, class S> void videoFields(IO& io, S& v) {
     io.val("fullscreen_hz", v.fullscreenHz); io.en("vsync", v.vsync); io.val("fps_limit", v.fpsLimit);
     io.val("show_fps", v.showFps); io.en("render_mode", v.renderMode); io.en("filter", v.filter);
     io.val("integer_scale", v.integerScale); io.en("aspect", v.aspect); io.val("widescreen", v.widescreen);
+    io.val("run_ahead", v.runAhead); io.val("low_latency", v.lowLatency);
     io.en("crt", v.crt); io.val("scanlines", v.scanlines); io.val("curvature", v.curvature);
     io.val("vignette", v.vignette); io.val("mask_strength", v.maskStrength); io.en("anti_alias", v.antiAlias);
     io.val("msaa", v.msaa); io.val("frame_interpolation", v.frameInterpolation);
@@ -78,7 +80,7 @@ template <class IO, class S> void audioFields(IO& io, S& a) {
     io.val("low_pass", a.lowPass); io.val("buffer_ms", a.bufferMs);
 }
 template <class IO, class S> void gameFields(IO& io, S& g) {
-    io.en("coop_mode", g.coop); io.val("start_bridge5", g.startAtBridge5);
+    io.en("coop_mode", g.coop); io.val("players", g.players); io.val("start_bridge5", g.startAtBridge5);
     io.val("difficulty_p1_a", g.difficultyA[0]); io.val("difficulty_p2_a", g.difficultyA[1]);
     io.val("color_tv", g.colorTv); io.val("save_slot", g.saveSlot); io.val("pause_on_focus_loss", g.pauseOnFocusLoss);
 }
@@ -93,6 +95,8 @@ void Settings::load(const std::filesystem::path& file) {
     const Ini ini = parseIni(file);
     std::string s;
     Reader r{ini, &s};
+    int version = 1;
+    s = "meta"; r.val("version", version);
     s = "video"; videoFields(r, video);
     s = "audio"; audioFields(r, audio);
     s = "game"; gameFields(r, game);
@@ -107,8 +111,18 @@ void Settings::load(const std::filesystem::path& file) {
                 if (const std::string* v = r.get(key.c_str())) input.map[p][a][slot] = Binding::fromString(*v);
             }
     }
+    // v1 -> v2: F1 became the menu key, F3/F4 select players, F10 toggles FPS,
+    // and the default aspect is the new widescreen fill.
+    if (version < 2) {
+        InputBindings def;
+        def.setDefaults();
+        for (int a = kNumPlayerActions; a < kNumActions; ++a) input.map[0][a] = def.map[0][a];
+        video.aspect = AspectMode::Widescreen;
+    }
     video.msaa = std::clamp(video.msaa, 0, 8);
+    video.runAhead = std::clamp(video.runAhead, 0, 2);
     game.saveSlot = std::clamp(game.saveSlot, 0, 9);
+    game.players = std::clamp(game.players, 1, 2);
     if (ui.language != "pt") ui.language = "en";
 }
 
@@ -117,6 +131,7 @@ bool Settings::save(const std::filesystem::path& file) const {
     o << "; River Raid PC Launcher settings. Delete this file to restore defaults.\n";
     Writer w{o};
     auto& self = const_cast<Settings&>(*this);
+    w.sec("meta"); w.val("version", kConfigVersion);
     w.sec("video"); videoFields(w, self.video);
     w.sec("audio"); audioFields(w, self.audio);
     w.sec("game"); gameFields(w, self.game);

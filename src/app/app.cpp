@@ -231,7 +231,7 @@ void App::openFolder(const std::filesystem::path& p) {
 
 void App::startGame() {
     if (rom.data4k.empty()) return;
-    if (!game.start(rom, players)) return;
+    if (!game.start(rom, settings.game.players)) return;
     applyPalette();
     audio.clear();
     emuAccum_ = 0;
@@ -345,6 +345,13 @@ void App::handleEvents() {
         saveSettings();
     }
     if (input.pressed(0, Action::Screenshot)) screenshot();
+    if (input.pressed(0, Action::OnePlayer) || input.pressed(0, Action::TwoPlayers)) {
+        const int players = input.pressed(0, Action::OnePlayer) ? 1 : 2;
+        settings.game.players = players;
+        saveSettings();
+        if (game.active()) game.selectPlayers(players);
+        osd(tr(players == 1 ? "osd.one_player" : "osd.two_players"));
+    }
 
     if (screen == Screen::Playing) {
         if (input.pressed(0, Action::Menu)) menuOpen = !menuOpen;
@@ -406,10 +413,22 @@ void App::updateGame(double dt) {
     emuAccum_ += dt * (ff ? 4.0 : 1.0);
     const double frameDur = 1.0 / rate;
 
+    // Widescreen: extend the picture by enough source pixels to fill the window.
+    int fbW = 0, fbH = 0;
+    SDL_GetWindowSizeInPixels(window, &fbW, &fbH);
+    int ext = 0;
+    if (settings.video.aspect == AspectMode::Widescreen && fbH > 0) {
+        const double srcW = 160.0 * (double(fbW) / fbH) * 0.75;
+        ext = std::max(0, int(std::ceil((srcW - 160.0) / 2.0)));
+    }
+    game.setWidescreenExtend(ext);
+
     int ran = 0;
     const ConsoleInput ci = buildConsoleInput();
     while (emuAccum_ >= frameDur && ran < (ff ? 8 : 4)) {
-        game.runFrame(ci);
+        // Run-ahead only for the last frame of a batch (earlier ones aren't shown).
+        const bool last = emuAccum_ - frameDur < frameDur;
+        game.runFrame(ci, (last && !ff) ? settings.video.runAhead : 0);
         const bool silent = ff || (!focused && settings.audio.muteWhenUnfocused);
         audio.push(game.audio(), settings.audio, silent);
         game.clearAudio();
@@ -417,7 +436,7 @@ void App::updateGame(double dt) {
         ++ran;
     }
     if (emuAccum_ > frameDur * 4) emuAccum_ = 0;  // fell behind: don't spiral
-    if (ran) renderer.upload(game.frame().data(), GameSession::kOutW, GameSession::kOutH);
+    if (ran) renderer.upload(game.frame().data(), game.outW(), game.outH());
 }
 
 // ---------------------------------------------------------------------------
@@ -454,6 +473,9 @@ void App::render() {
         if (writePngRgba(paths.screenshots / name, fbW, fbH, px.data())) osd(tr("osd.screenshot"));
     }
     SDL_GL_SwapWindow(window);
+    // Low-latency mode: block until the GPU is done so the driver cannot queue
+    // extra frames (each queued frame is ~16 ms of input lag with VSync on).
+    if (settings.video.lowLatency) gl::Finish();
 
     // FPS counter (presented frames)
     ++fpsFrames_;

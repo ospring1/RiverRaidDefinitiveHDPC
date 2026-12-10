@@ -24,7 +24,6 @@ public:
     bool menuOpen = false;
     bool paused = false;
     bool quit = false;
-    int players = 1;
     int bindingPlayer = -1, bindingAction = -1, bindingSlot = -1;  // active rebind capture
 
     Paths paths;

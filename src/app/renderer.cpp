@@ -153,7 +153,13 @@ Rect Renderer::computeRect(int fbW, int fbH, const VideoSettings& v) const {
     double aspect;
     switch (v.aspect) {
     case AspectMode::PixelPerfect: aspect = double(texW_ * 2) / texH_; break;
-    case AspectMode::Stretch: aspect = double(fbW) / fbH; break;
+    case AspectMode::Stretch: return {0, 0, fbW, fbH};
+    case AspectMode::Widescreen:
+        // The game area is 4:3 at 160 px; wider frames carry extended edges.
+        // The session sizes the extension to the window, so this fills it.
+        if (double(fbW) / fbH >= 4.0 / 3.0) return {0, 0, fbW, fbH};
+        aspect = 4.0 / 3.0;
+        break;
     default: aspect = 4.0 / 3.0; break;
     }
     int w, h;

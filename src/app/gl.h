@@ -23,6 +23,7 @@ typedef void(APIENTRY* RR_ReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GL
 typedef void(APIENTRY* RR_Enable)(GLenum);
 typedef void(APIENTRY* RR_Disable)(GLenum);
 typedef const GLubyte*(APIENTRY* RR_GetString)(GLenum);
+typedef void(APIENTRY* RR_Finish)(void);
 
 #define RR_GL_FUNCS(X) \
     X(PFNGLCREATESHADERPROC, CreateShader) \
@@ -60,7 +61,8 @@ typedef const GLubyte*(APIENTRY* RR_GetString)(GLenum);
     X(RR_ReadPixels, ReadPixels) \
     X(RR_Enable, Enable) \
     X(RR_Disable, Disable) \
-    X(RR_GetString, GetString)
+    X(RR_GetString, GetString) \
+    X(RR_Finish, Finish)
 
 #define RR_GL_DECLARE(type, name) extern type name;
 RR_GL_FUNCS(RR_GL_DECLARE)

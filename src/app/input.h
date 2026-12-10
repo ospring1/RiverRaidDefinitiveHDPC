@@ -15,7 +15,7 @@ enum class Action : int {
     Up, Down, Left, Right, Fire,
     // system (player 1 slot only)
     Start, Select, Pause, Menu, SaveState, LoadState, NextSlot, PrevSlot,
-    Fullscreen, ToggleFps, Screenshot, FastForward,
+    Fullscreen, ToggleFps, Screenshot, FastForward, OnePlayer, TwoPlayers,
     Count
 };
 constexpr int kNumActions = int(Action::Count);

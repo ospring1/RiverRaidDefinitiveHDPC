@@ -11,7 +11,9 @@ namespace rr {
 enum class WindowMode : int { Windowed = 0, Borderless = 1, Exclusive = 2 };
 enum class VSyncMode : int { Off = 0, On = 1, Adaptive = 2 };
 enum class ScaleFilter : int { Nearest = 0, SharpBilinear = 1, Bilinear = 2 };
-enum class AspectMode : int { Tv4x3 = 0, PixelPerfect = 1, Stretch = 2 };
+// Widescreen extends the picture sideways (river banks, road, status bar) to fill
+// any window shape without distorting the game.
+enum class AspectMode : int { Tv4x3 = 0, PixelPerfect = 1, Stretch = 2, Widescreen = 3 };
 enum class CrtMode : int { Off = 0, Scanlines = 1, Crt = 2 };
 enum class AntiAlias : int { Off = 0, Fxaa = 1 };
 enum class RenderMode : int { Original = 0, Enhanced = 1 };
@@ -28,7 +30,9 @@ struct VideoSettings {
     RenderMode renderMode = RenderMode::Original;
     ScaleFilter filter = ScaleFilter::SharpBilinear;
     bool integerScale = false;
-    AspectMode aspect = AspectMode::Tv4x3;
+    AspectMode aspect = AspectMode::Widescreen;
+    int runAhead = 1;                       // frames of run-ahead (removes the ROM's internal input lag)
+    bool lowLatency = true;                 // wait for the GPU after each frame (no driver frame queue)
     bool widescreen = false;                // extend river banks (Enhanced renderer)
     CrtMode crt = CrtMode::Off;
     float scanlines = 0.35f, curvature = 0.08f, vignette = 0.25f, maskStrength = 0.15f;
@@ -51,6 +55,7 @@ struct AudioSettings {
 
 struct GameSettings {
     CoopMode coop = CoopMode::Original;
+    int players = 1;                        // 1 or 2 (original alternating mode)
     bool startAtBridge5 = false;            // ROM game variation 2/4
     bool difficultyA[2] = {false, false};   // B = beginner (default), A = expert
     bool colorTv = true;

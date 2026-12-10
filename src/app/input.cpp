@@ -11,7 +11,7 @@ namespace {
 const char* kActionIds[kNumActions] = {
     "up", "down", "left", "right", "fire",
     "start", "select", "pause", "menu", "save_state", "load_state", "next_slot", "prev_slot",
-    "fullscreen", "toggle_fps", "screenshot", "fast_forward",
+    "fullscreen", "toggle_fps", "screenshot", "fast_forward", "one_player", "two_players",
 };
 
 const char* mouseButtonName(int b) {
@@ -120,17 +120,19 @@ void InputBindings::setDefaults() {
 
     // System actions (player 1 slot)
     set(0, Action::Start, key(SDL_SCANCODE_RETURN), key(SDL_SCANCODE_F2), padB(SDL_GAMEPAD_BUTTON_START));
-    set(0, Action::Select, key(SDL_SCANCODE_BACKSPACE), key(SDL_SCANCODE_F1), padB(SDL_GAMEPAD_BUTTON_BACK));
-    set(0, Action::Pause, key(SDL_SCANCODE_P), {}, {});
-    set(0, Action::Menu, key(SDL_SCANCODE_ESCAPE), {}, padB(SDL_GAMEPAD_BUTTON_GUIDE));
+    set(0, Action::Select, key(SDL_SCANCODE_BACKSPACE), {}, padB(SDL_GAMEPAD_BUTTON_BACK));
+    set(0, Action::Pause, key(SDL_SCANCODE_P), key(SDL_SCANCODE_PAUSE), {});
+    set(0, Action::Menu, key(SDL_SCANCODE_F1), key(SDL_SCANCODE_ESCAPE), padB(SDL_GAMEPAD_BUTTON_GUIDE));
     set(0, Action::SaveState, key(SDL_SCANCODE_F5), {}, {});
     set(0, Action::LoadState, key(SDL_SCANCODE_F8), {}, {});
     set(0, Action::NextSlot, key(SDL_SCANCODE_F7), {}, {});
     set(0, Action::PrevSlot, key(SDL_SCANCODE_F6), {}, {});
     set(0, Action::Fullscreen, key(SDL_SCANCODE_F11), {}, {});
-    set(0, Action::ToggleFps, key(SDL_SCANCODE_F3), {}, {});
+    set(0, Action::ToggleFps, key(SDL_SCANCODE_F10), {}, {});
     set(0, Action::Screenshot, key(SDL_SCANCODE_F12), {}, {});
     set(0, Action::FastForward, key(SDL_SCANCODE_TAB), {}, {});
+    set(0, Action::OnePlayer, key(SDL_SCANCODE_F3), {}, {});
+    set(0, Action::TwoPlayers, key(SDL_SCANCODE_F4), {}, {});
     (void)mouseA;  // mouse steering is opt-in from the Controls tab
 
     padForPlayer[0] = 0;
