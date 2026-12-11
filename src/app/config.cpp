@@ -75,6 +75,7 @@ template <class IO, class S> void videoFields(IO& io, S& v) {
     io.val("gamma", v.gamma); io.val("palette_hue", v.paletteHue); io.val("palette_saturation", v.paletteSaturation);
     io.val("palette_mode", v.paletteMode); io.val("vibrance", v.vibrance);
     io.val("hide_hmove_bars", v.hideHmoveBars); io.val("hd_textures", v.hdTextures);
+    io.val("classic_status_bar", v.classicStatusBar);
 }
 template <class IO, class S> void audioFields(IO& io, S& a) {
     io.val("master", a.master); io.val("mute", a.mute); io.val("mute_unfocused", a.muteWhenUnfocused);

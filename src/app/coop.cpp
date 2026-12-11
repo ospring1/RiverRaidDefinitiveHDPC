@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 #include "core/atari2600.h"
 #include "game_session.h"
@@ -17,6 +19,8 @@ constexpr uint8_t kPFCrash = 0xE4;     // jet crashed into the river bank ($FF =
 constexpr uint8_t kCollided = 0xE8;    // block index the jet collided with ($FF = none)
 constexpr uint8_t kShapeList = 0xA0;   // per-block object id
 constexpr uint8_t kPlayerX = 0xB3;
+constexpr uint8_t kPlayerXFrac = 0xB4;  // sideways sub-pixel position
+constexpr uint8_t kScrollSpeed = 0xB5;  // river scroll (Y) speed
 constexpr uint8_t kFuelHi = 0xB7, kFuelLo = 0xB8;
 constexpr uint8_t kLivesPtr = 0xC0;    // lives digit pointer (digits are 8 bytes apart)
 constexpr uint8_t kGameMode = 0xC6;    // 0 running, $FF game over, else intro / explosion
@@ -39,10 +43,42 @@ constexpr int kMissileSpeed = 6;       // rows per frame, same as the ROM's miss
 constexpr int kMissileLen = 6;
 constexpr int kMaxLives = 8;
 
+// Sideways motion of the ROM's jet, measured frame by frame: the speed grows by
+// 8/256 pixel each frame up to 1 pixel per frame; releasing the stick stops at once.
+constexpr int kSideAccel = 8, kSideMax = 256;
+constexpr uint16_t kFuelFull = 0xFFFF;
+
 // RGBA (R in the low byte), our own colours.
+constexpr uint32_t kP1Color = 0xFF42E6F7u;     // yellow (247, 230, 66)
 constexpr uint32_t kP2Color = 0xFF14FF39u;     // fluorescent green (57, 255, 20)
 constexpr uint32_t kFireA = 0xFF28A0FFu;       // orange
 constexpr uint32_t kFireB = 0xFF5AF0FFu;       // yellow
+constexpr uint32_t kHudBlack = 0xFF000000u;
+constexpr uint32_t kHudDark = 0xFF3A3A3Au;
+constexpr uint32_t kHudLight = 0xFFE0E0E0u;
+constexpr uint32_t kHudLow = 0xFF2828E0u;      // red
+
+// Our own 3x5 pixel font for the Rivals status bar (rows top to bottom, 3 bits, MSB left).
+struct Glyph { char c; uint8_t rows[5]; };
+constexpr Glyph kFont[] = {
+    {'0', {7, 5, 5, 5, 7}}, {'1', {2, 6, 2, 2, 7}}, {'2', {7, 1, 7, 4, 7}}, {'3', {7, 1, 7, 1, 7}},
+    {'4', {5, 5, 7, 1, 1}}, {'5', {7, 4, 7, 1, 7}}, {'6', {7, 4, 7, 5, 7}}, {'7', {7, 1, 1, 1, 1}},
+    {'8', {7, 5, 7, 5, 7}}, {'9', {7, 5, 7, 1, 7}}, {'D', {6, 5, 5, 5, 6}}, {'I', {7, 2, 2, 2, 7}},
+    {'S', {7, 4, 7, 1, 7}}, {'T', {7, 2, 2, 2, 2}}, {'O', {7, 5, 5, 5, 7}}, {'U', {5, 5, 5, 5, 7}},
+};
+// Our own small jet icon for the lives (5 pixels wide).
+constexpr uint8_t kLifeIcon[] = {0x04, 0x04, 0x0E, 0x1F, 0x04, 0x0E};
+
+Coop::Shape mirrored(const Coop::Shape& s) {
+    Coop::Shape m = s;
+    for (int r = 0; r < s.h; ++r) {
+        uint8_t bits = 0;
+        for (int c = 0; c < s.w; ++c)
+            if (s.rows[size_t(r)] & (0x80 >> c)) bits |= uint8_t(0x80 >> (s.w - 1 - c));
+        m.rows[size_t(r)] = bits;
+    }
+    return m;
+}
 
 uint32_t romScore(const Atari2600& m) {
     uint32_t s = 0;
@@ -128,11 +164,19 @@ void Coop::swapOnRomDeath(Atari2600& m) {
     CoopJet& j = state.jet;
     const int romLeft = int(m.ram(kPlayerX)) + 1;   // the ROM draws its jet 1 px right of X
     // The survivor takes over the ROM's jet where they were flying.
-    m.setRam(kPlayerX, uint8_t(std::clamp(int(std::lround(j.x)) - 1, 0, 255)));
+    m.setRam(kPlayerX, uint8_t(std::clamp(int(std::floor(j.x)) - 1, 0, 255)));
+    m.setRam(kPlayerXFrac, 0);
+    if (rules_ == CoopRules::OwnIt) {
+        // Rivals: the survivor brings their own fuel into the ROM's tank.
+        m.setRam(kFuelHi, uint8_t(state.ovFuel >> 8));
+        m.setRam(kFuelLo, uint8_t(state.ovFuel & 0xFF));
+        state.lastRomFuel = state.ovFuel;
+    }
     state.romPilot = 1 - dying;
     // The crashed player becomes the overlay jet, exploding where they crashed.
     j.x = float(romLeft);
     j.vx = 0;
+    j.speed = j.dir = j.bank = 0;
     j.alive = false;
     j.missile = false;
     j.invulnerable = 0;
@@ -159,7 +203,7 @@ void Coop::preFrame(PlayerPort& romPort, const PlayerPort& p1, const PlayerPort&
     const PlayerPort& romIn = state.romPilot == 0 ? p1 : p2;
     const PlayerPort& ovIn = state.romPilot == 0 ? p2 : p1;
     up_ = ovIn.up; down_ = ovIn.down; left_ = ovIn.left; right_ = ovIn.right; fire_ = ovIn.fire;
-    romLeftRight_ = romIn.left || romIn.right;
+    romDir_ = (romIn.right && !romIn.left) ? 1 : (romIn.left && !romIn.right) ? -1 : 0;
     romPort = romIn;
     if (!state.running) {
         // Before take-off the ROM waits for any joystick input: either player starts it.
@@ -175,7 +219,8 @@ void Coop::preFrame(PlayerPort& romPort, const PlayerPort& p1, const PlayerPort&
 }
 
 void Coop::captureSprite(const Atari2600& vcs) {
-    if (romLeftRight_) return;  // only the level (not banking) shape
+    // The frame shows the shape for last frame's stick: level when it was
+    // centred, banked (right, or mirrored for left) when it was held.
     const Tia& t = vcs.tia;
     int top = -1, bottom = -1, minX = 160, maxX = -1, count = 0;
     // Play area only: the status bar below also uses player 0 (fuel gauge).
@@ -188,26 +233,89 @@ void Coop::captureSprite(const Atari2600& vcs) {
                 maxX = std::max(maxX, x);
                 ++count;
             }
-    const int h = bottom - top + 1;
-    if (top < 0 || count < 20 || h < 8 || h > int(sprite_.size()) || maxX - minX >= kJetWidth) return;
-    // While the game scrolls in, the jet can be clipped: keep the tallest (complete) shape.
-    if (h <= spriteH_) return;
-    for (int r = 0; r < h; ++r) {
+    Shape s;
+    s.h = bottom - top + 1;
+    s.w = maxX - minX + 1;
+    s.top = top;
+    if (top < 0 || count < 20 || s.h < 8 || s.h > int(s.rows.size()) || s.w < 4 || s.w > kJetWidth) return;
+    bool symmetric = true;
+    for (int r = 0; r < s.h; ++r) {
         uint8_t bits = 0;
         for (int c = 0; c < kJetWidth; ++c)
             if (minX + c < Tia::kWidth && (t.frameLayers[(top + r) * Tia::kWidth + minX + c] & L_P0))
                 bits |= uint8_t(0x80 >> c);
-        sprite_[size_t(r)] = bits;
+        s.rows[size_t(r)] = bits;
+        for (int c = 0; c < s.w; ++c)
+            if (bool(bits & (0x80 >> c)) != bool(bits & (0x80 >> (s.w - 1 - c)))) symmetric = false;
     }
-    spriteH_ = h;
-    spriteW_ = maxX - minX + 1;
-    jetTop_ = top;
+    if (romDirPrev_ == 0) {
+        // Level jet. While the game scrolls in it can be clipped: keep the complete (tallest) shape.
+        if (!symmetric || s.h < level_.h) return;
+        s.dx = 0;
+        level_ = s;
+        jetTop_ = top;
+    } else {
+        // Banked jet, only while flying (never an explosion or the intro).
+        if (symmetric || vcs.ram(kGameMode) != 0 || s.h < bankRight_.h) return;
+        s.dx = minX - (romXPrev_ + 1);   // offset from the level jet's left edge
+        if (s.dx < -3 || s.dx > 3) return;
+        bankRight_ = romDirPrev_ > 0 ? s : mirrored(s);
+    }
+}
+
+Coop::Shape Coop::shapeFor(int bank) const {
+    if (bank != 0 && bankRight_.h > 0) return bank > 0 ? bankRight_ : mirrored(bankRight_);
+    if (level_.h > 0) return level_;
+    Shape s;  // until the ROM's jet has been seen
+    s.h = int(sizeof(kFallbackJet));
+    s.w = 7;
+    s.top = jetTop_;
+    for (int r = 0; r < s.h; ++r) s.rows[size_t(r)] = kFallbackJet[r];
+    return s;
+}
+
+void Coop::moveOverlay() {
+    // Same sideways motion as the ROM's jet (measured): the first frame of a
+    // press moves one pixel, then the speed ramps up; releasing stops at once.
+    CoopJet& j = state.jet;
+    const int dir = (right_ && !left_) ? 1 : (left_ && !right_) ? -1 : 0;
+    j.bank = j.dir;  // the ROM shows the shape for last frame's stick
+    if (dir == 0) {
+        j.speed = 0;
+        j.x = std::floor(j.x);
+    } else if (dir != j.dir) {
+        j.speed = kSideAccel;
+        j.x += dir > 0 ? (256.0f + 7.0f) / 256.0f : -float(kSideAccel) / 256.0f;
+    } else {
+        j.speed = std::min(j.speed + kSideAccel, kSideMax);
+        j.x += float(dir * j.speed) / 256.0f;
+    }
+    j.dir = dir;
+    j.x = std::clamp(j.x, 0.0f, float(Tia::kWidth - kJetWidth));
+}
+
+void Coop::rivalsFuel(Atari2600& vcs) {
+    // Each player has their own tank: the ROM pilot uses the ROM's, the other
+    // one burns at the rate measured from it.
+    if (!overlayFlying()) return;
+    const uint16_t rom = uint16_t(vcs.ram(kFuelHi) << 8 | vcs.ram(kFuelLo));
+    if (rom < state.burn) {
+        // The ROM pilot runs dry next frame while the other still flies: like a
+        // crash, the survivor takes over the ROM's jet (and brings their fuel).
+        swapOnRomDeath(vcs);
+        return;
+    }
+    if (state.ovFuel < state.burn) {
+        overlayCrash(vcs);
+        return;
+    }
+    state.ovFuel = uint16_t(state.ovFuel - state.burn);
 }
 
 void Coop::parkSymmetric(Atari2600& vcs) {
     // Before take-off both jets sit side by side, centred on the river.
     const Tia& t = vcs.tia;
-    const int row = jetTop_ + spriteH_ / 2;
+    const int row = jetTop_ + level_.h / 2;
     if (row <= 0 || row >= t.frameLines) return;
     const int start = std::clamp(int(vcs.ram(kPlayerX)) + 4, 0, Tia::kWidth - 1);
     auto bank = [&](int x) { return (t.frameLayers[row * Tia::kWidth + x] & L_PF) != 0; };
@@ -215,7 +323,7 @@ void Coop::parkSymmetric(Atari2600& vcs) {
     int l = start, r = start;
     while (l > 8 && !bank(l - 1)) --l;
     while (r < Tia::kWidth - 1 && !bank(r + 1)) ++r;
-    const int w = spriteH_ ? spriteW_ : 7;
+    const int w = level_.h ? level_.w : 7;
     const int gap = 4;
     const int centre2 = l + r + 1;                    // twice the river centre
     const int leftJet = (centre2 - gap) / 2 - w;
@@ -229,6 +337,7 @@ void Coop::parkSymmetric(Atari2600& vcs) {
     CoopJet& j = state.jet;
     j.x = float(ovX);
     j.vx = 0;
+    j.speed = j.dir = j.bank = 0;
     j.missile = false;
     j.explodeTimer = 0;
     j.respawnTimer = 0;
@@ -272,6 +381,8 @@ void Coop::respawnNear(const Atari2600& vcs, int protectFrames) {
             if (freeAt(p1 + dx)) { spawn = p1 + dx; break; }
     j.x = std::clamp(float(spawn), 0.0f, float(Tia::kWidth - kJetWidth));
     j.vx = 0;
+    j.speed = j.dir = j.bank = 0;
+    state.ovFuel = kFuelFull;   // a new jet comes with a full tank
     j.missile = false;
     j.explodeTimer = 0;
     j.respawnTimer = 0;
@@ -290,16 +401,43 @@ void Coop::overlayCrash(Atari2600& vcs) {
 }
 
 // ---------------------------------------------------------------------------
+void Coop::soloFrame(const Atari2600& vcs) {
+    // One-player game: only the distance flown is tracked (reset on a new game).
+    const uint8_t mode = vcs.ram(kGameMode);
+    if (mode == 0xFF) soloOver_ = true;
+    else if (soloOver_) { soloOver_ = false; state.teamDist = 0; }
+    if (mode == 0) state.teamDist += vcs.ram(kScrollSpeed);
+}
+
 void Coop::postFrame(Atari2600& vcs) {
-    if (!active()) return;
+    if (!active()) {
+        if (solo_) soloFrame(vcs);
+        return;
+    }
+    // Whatever path this frame takes, the next frame is drawn from this X and this stick.
+    struct AtEnd {
+        Coop& c;
+        Atari2600& m;
+        ~AtEnd() { c.romXPrev_ = m.ram(kPlayerX); c.romDirPrev_ = c.romDir_; }
+    } atEnd{*this, vcs};
     ++state.frame;
     const Tia& t = vcs.tia;
     CoopJet& j = state.jet;
 
     // --- game flow -------------------------------------------------------
     const uint8_t mode = vcs.ram(kGameMode);
-    if (mode == 0xFF) state.gameOver = true;
-    else if (state.gameOver) reset();  // a new game started
+    if (mode == 0xFF) {
+        if (!state.gameOver && rules_ == CoopRules::OwnIt) {
+            // Rivals: whoever got further wins; same distance -> higher score.
+            const auto& d = state.dist;
+            const auto& s = state.score;
+            state.winner = d[0] != d[1] ? (d[0] > d[1] ? 0 : 1)
+                         : s[0] != s[1] ? (s[0] > s[1] ? 0 : 1) : 2;
+        }
+        state.gameOver = true;
+    } else if (state.gameOver) {
+        reset();  // a new game started
+    }
 
     // --- scoring: points earned this frame go to whoever caused them ------
     const uint32_t team = romScore(vcs);
@@ -332,6 +470,17 @@ void Coop::postFrame(Atari2600& vcs) {
     // New jet after a restart: take off from the parked (symmetric) position.
     if (running && !state.running && !state.parked) respawnNear(vcs, 90);
     state.running = running;
+    if (running) {
+        // Distance: the river scrolled while each player was in the air.
+        const uint32_t step = vcs.ram(kScrollSpeed);
+        state.teamDist += step;   // the ROM's jet is always in the air while running
+        state.dist[state.romPilot] += step;
+        if (overlayFlying()) state.dist[overlayPilot()] += step;
+        // Fuel used per frame, measured from the ROM's tank while it drains.
+        const uint16_t rom = uint16_t(vcs.ram(kFuelHi) << 8 | vcs.ram(kFuelLo));
+        if (state.lastRomFuel > rom && state.lastRomFuel - rom <= 0x80) state.burn = uint16_t(state.lastRomFuel - rom);
+        state.lastRomFuel = rom;
+    }
     if (!running) {
         j.missile = false;
         if (j.explodeTimer > 0) --j.explodeTimer;
@@ -361,12 +510,14 @@ void Coop::postFrame(Atari2600& vcs) {
     }
     if (j.invulnerable > 0) --j.invulnerable;
 
+    // --- fuel (Rivals: one tank per player) ------------------------------
+    if (rules_ == CoopRules::OwnIt) {
+        rivalsFuel(vcs);
+        if (!j.alive) return;
+    }
+
     // --- movement --------------------------------------------------------
-    constexpr float kAccel = 0.25f, kMaxSpeed = 1.6f;
-    if (left_ && !right_) j.vx = std::max(j.vx - kAccel, -kMaxSpeed);
-    else if (right_ && !left_) j.vx = std::min(j.vx + kAccel, kMaxSpeed);
-    else j.vx = std::fabs(j.vx) < 0.1f ? 0.0f : j.vx * 0.6f;
-    j.x = std::clamp(j.x + j.vx, 0.0f, float(Tia::kWidth - kJetWidth));
+    moveOverlay();
 
     const int playTop = [&] {
         for (int y = 0; y < t.frameLines; ++y)
@@ -385,7 +536,7 @@ void Coop::postFrame(Atari2600& vcs) {
     // --- missile ---------------------------------------------------------
     if (fire_ && !j.fireHeld && !j.missile) {
         j.missile = true;
-        j.missileX = j.x + 3.0f;
+        j.missileX = std::floor(j.x) + 3.0f;
         j.missileY = float(jetTop_ - 1);
     }
     j.fireHeld = fire_;
@@ -410,14 +561,13 @@ void Coop::postFrame(Atari2600& vcs) {
     }
 
     // --- overlay jet collisions ------------------------------------------
-    const uint8_t* shape = spriteH_ ? sprite_.data() : kFallbackJet;
-    const int h = spriteH_ ? spriteH_ : int(sizeof(kFallbackJet));
-    const int ix = int(std::lround(j.x));
+    const Shape shape = shapeFor(j.bank);   // the shape on screen, as the hardware would test it
+    const int ix = int(std::floor(j.x)) + shape.dx;
     bool refuel = false;
-    for (int r = 0; r < h; ++r)
+    for (int r = 0; r < shape.h; ++r)
         for (int c = 0; c < kJetWidth; ++c) {
-            if (!(shape[r] & (0x80 >> c))) continue;
-            const int row = jetTop_ + r;
+            if (!(shape.rows[size_t(r)] & (0x80 >> c))) continue;
+            const int row = shape.top + r;
             const uint8_t l = layerAt(ix + c, row);
             if (l & L_P1) {
                 const int b = blockAt(row);
@@ -435,10 +585,16 @@ void Coop::postFrame(Atari2600& vcs) {
         }
     if (refuel) {
         // Same rate as the ROM: one fuel step per frame, sound 4 (3 when full).
-        const uint8_t hi = vcs.ram(kFuelHi);
+        // Team shares the ROM's tank; in Rivals the overlay pilot fills their own.
         uint8_t sound = 4;
-        if (hi == 0xFF) { vcs.setRam(kFuelLo, 0xFF); sound = 3; }
-        else vcs.setRam(kFuelHi, uint8_t(hi + 1));
+        if (rules_ == CoopRules::OwnIt) {
+            if ((state.ovFuel >> 8) == 0xFF) { state.ovFuel = kFuelFull; sound = 3; }
+            else state.ovFuel = uint16_t(state.ovFuel + 0x100);
+        } else {
+            const uint8_t hi = vcs.ram(kFuelHi);
+            if (hi == 0xFF) { vcs.setRam(kFuelLo, 0xFF); sound = 3; }
+            else vcs.setRam(kFuelHi, uint8_t(hi + 1));
+        }
         if (vcs.ram(kSoundId) != sound) { vcs.setRam(kSoundId, sound); vcs.setRam(kSoundCnt, 8); }
     }
 }
@@ -446,12 +602,16 @@ void Coop::postFrame(Atari2600& vcs) {
 // ---------------------------------------------------------------------------
 void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0, const Atari2600& vcs,
                 const std::array<uint32_t, 128>& palette) const {
-    if (!active()) return;
+    if (!active()) {
+        if (solo_ && !classicBar_) drawStatusBar(rgba, w, h, ext, y0, vcs, palette);
+        return;
+    }
     const Tia& t = vcs.tia;
     auto put = [&](int fx, int row, uint32_t c) {
         const int px = ext + fx, py = row - y0;
         if (px >= 0 && px < w && py >= 0 && py < h) rgba[size_t(py) * w + px] = c;
     };
+    if (!classicBar_) drawStatusBar(rgba, w, h, ext, y0, vcs, palette);
     const uint32_t p1Color = palette[vcs.ram(kPlayerColor) >> 1];
     const uint32_t colorOf[2] = {p1Color, kP2Color};
 
@@ -464,16 +624,16 @@ void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0, cons
     if (!(state.running || state.parked || state.jet.explodeTimer > 0)) return;
     const CoopJet& j = state.jet;
     const uint32_t col = colorOf[overlayPilot()];
-    const uint8_t* shape = spriteH_ ? sprite_.data() : kFallbackJet;
-    const int sh = spriteH_ ? spriteH_ : int(sizeof(kFallbackJet));
-    const int ix = int(std::lround(j.x));
+    const Shape shape = shapeFor(state.running ? j.bank : 0);
+    const int sh = shape.h;
+    const int ix = int(std::floor(j.x));
 
     if (j.alive && (state.running || state.parked)) {
         const bool blink = j.invulnerable > 0 && ((j.invulnerable / 4) & 1);
         if (!blink)
             for (int r = 0; r < sh; ++r)
                 for (int c = 0; c < kJetWidth; ++c)
-                    if (shape[r] & (0x80 >> c)) put(ix + c, jetTop_ + r, col);
+                    if (shape.rows[size_t(r)] & (0x80 >> c)) put(ix + shape.dx + c, shape.top + r, col);
     } else if (j.explodeTimer > 0) {
         // Procedural debris burst (our own effect): a growing, flickering cloud.
         const int age = 48 - j.explodeTimer;
@@ -490,6 +650,118 @@ void Coop::draw(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0, cons
     }
     if (j.missile)
         for (int k = 0; k < kMissileLen; ++k) put(int(j.missileX), int(j.missileY) + k, col);
+}
+
+// ---------------------------------------------------------------------------
+// Co-op status bar, replacing the ROM's (which shows only the ROM pilot's fuel
+// and lives). Rivals: each player's score, fuel and lives on their own side
+// (player 1 left, player 2 right) and the distance flown in the middle.
+// Team: the shared score and fuel in the middle, each player's lives on their side.
+void Coop::drawStatusBar(std::vector<uint32_t>& rgba, int w, int h, int ext, int y0, const Atari2600& vcs,
+                         const std::array<uint32_t, 128>& palette) const {
+    const Tia& t = vcs.tia;
+    constexpr int kBarTop = kHudTop + 1;         // first row below the black separator
+    const int last = std::min(y0 + h - 1, t.frameLines - 1);
+    if (last < kBarTop + 30) return;
+    auto put = [&](int fx, int row, uint32_t c) {
+        const int px = ext + fx, py = row - y0;
+        if (px >= 0 && px < w && py >= 0 && py < h) rgba[size_t(py) * w + px] = c;
+    };
+    // Background: the bar's own colour, across the widescreen extension too.
+    // (column 20: clear of the HMOVE blank on the left and of the score digits)
+    const uint32_t bar = palette[t.frameColor[kBarTop * Tia::kWidth + 20] >> 1];
+    for (int row = kBarTop; row <= last; ++row)
+        for (int fx = -ext; fx < Tia::kWidth + ext; ++fx) put(fx, row, bar);
+
+    // Text in our 3x5 font, two rows per font row (the pixels are wide).
+    auto text = [&](int x, int row, const char* s, uint32_t col) {
+        for (; *s; ++s, x += 4) {
+            const Glyph* g = nullptr;
+            for (const Glyph& f : kFont)
+                if (f.c == *s) g = &f;
+            if (!g) continue;
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < 3; ++c)
+                    if (g->rows[r] & (4 >> c)) { put(x + c, row + 2 * r, col); put(x + c, row + 2 * r + 1, col); }
+        }
+    };
+    auto centred = [&](int centre, int row, const char* s, uint32_t col) {
+        const int len = int(std::strlen(s));
+        text(centre - (len * 4 - 1) / 2, row, s, col);
+    };
+
+    const int rowScore = kBarTop + 2, rowGauge = kBarTop + 14, rowLives = kBarTop + 27;
+    // Fuel gauge: outlined bar, filled in the given colour (red when low), half-tank mark.
+    auto gauge = [&](int x0, int width, uint16_t fuel, uint32_t col) {
+        for (int x = x0; x < x0 + width; ++x) { put(x, rowGauge, kHudBlack); put(x, rowGauge + 9, kHudBlack); }
+        for (int r = 1; r < 9; ++r) { put(x0, rowGauge + r, kHudBlack); put(x0 + width - 1, rowGauge + r, kHudBlack); }
+        const int inner = width - 2;
+        const int fill = (int(fuel) * inner + 0x8000) / 0x10000;
+        const uint32_t fillCol = fuel < 0x4000 ? kHudLow : col;
+        for (int r = 1; r < 9; ++r)
+            for (int c = 0; c < inner; ++c) put(x0 + 1 + c, rowGauge + r, c < fill ? fillCol : kHudDark);
+        for (int r : {1, 2, 7, 8}) put(x0 + width / 2, rowGauge + r, kHudBlack);
+    };
+    // Lives: small jets in the player's colour, or OUT.
+    const uint32_t colorOf[2] = {kP1Color, kP2Color};
+    auto lives = [&](int p, int centre) {
+        if (state.out[p]) {
+            centred(centre, rowLives, "OUT", kHudLight);
+            return;
+        }
+        const int n = std::min(state.lives[p], 6);
+        const int start = centre - (n * 7 - 2) / 2;
+        for (int i = 0; i < n; ++i)
+            for (int r = 0; r < int(sizeof(kLifeIcon)); ++r)
+                for (int c = 0; c < 5; ++c)
+                    if (kLifeIcon[r] & (0x10 >> c)) put(start + i * 7 + c, rowLives + 1 + r, colorOf[p]);
+    };
+    const uint16_t romFuel = uint16_t(vcs.ram(kFuelHi) << 8 | vcs.ram(kFuelLo));
+    char buf[16];
+
+    if (!active()) {
+        // One player: score, fuel and distance in the middle, lives on the left.
+        std::snprintf(buf, sizeof(buf), "%06u", std::min(romScore(vcs), 999999u));
+        centred(80, rowScore, buf, kHudLight);
+        gauge(40, 80, romFuel, kHudLight);
+        std::snprintf(buf, sizeof(buf), "%u", std::min(state.teamDist / 16, 99999u));
+        centred(80, rowLives, buf, kHudLight);
+        const uint8_t ptr = vcs.ram(kLivesPtr);   // the ROM's lives digit (digit * 8, or blank)
+        const int n = ptr <= 9 * 8 ? std::min(ptr / 8, 6) : 0;
+        const int start = 24 - (n * 7 - 2) / 2;
+        for (int i = 0; i < n; ++i)
+            for (int r = 0; r < int(sizeof(kLifeIcon)); ++r)
+                for (int c = 0; c < 5; ++c)
+                    if (kLifeIcon[r] & (0x10 >> c)) put(start + i * 7 + c, rowLives + 1 + r, kP1Color);
+        return;
+    }
+
+    if (rules_ != CoopRules::OwnIt) {
+        // Team: one score and one tank in the middle (shared), each player's lives on their side.
+        std::snprintf(buf, sizeof(buf), "%06u", std::min(state.teamScore, 999999u));
+        centred(80, rowScore, buf, kHudLight);
+        gauge(40, 80, romFuel, kHudLight);
+        std::snprintf(buf, sizeof(buf), "%u", std::min(state.teamDist / 16, 99999u));
+        centred(80, rowLives, buf, kHudLight);
+        lives(0, 24);
+        lives(1, 136);
+        return;
+    }
+
+    // Rivals: everything per player, player 1 left and player 2 right.
+    for (int p = 0; p < 2; ++p) {
+        const int x0 = p == 0 ? 6 : 106, width = 48, centre = x0 + width / 2;
+        std::snprintf(buf, sizeof(buf), "%06u", std::min(state.score[p], 999999u));
+        centred(centre, rowScore, buf, colorOf[p]);
+        gauge(x0, width, state.out[p] ? 0 : (p == state.romPilot ? romFuel : state.ovFuel), colorOf[p]);
+        lives(p, centre);
+    }
+    // Middle: distance flown by each player.
+    centred(80, rowScore, "DIST", kHudLight);
+    for (int p = 0; p < 2; ++p) {
+        std::snprintf(buf, sizeof(buf), "%u", std::min(state.dist[p] / 16, 99999u));
+        centred(80, p == 0 ? rowGauge : rowLives, buf, colorOf[p]);
+    }
 }
 
 } // namespace rr

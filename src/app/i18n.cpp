@@ -66,14 +66,19 @@ constexpr Entry kStrings[] = {
     {"mode.hint.two_alternating", "The original 2-player game: players take turns.",
      "O modo de 2 jogadores original: os jogadores se revezam."},
     {"mode.hint.coop_team",
-     "Both jets fly together. P1: WASD + Space, P2: arrows + Right Ctrl. Fuel and speed are shared; "
-     "every 10,000 team points gives both players an extra life.",
-     "Os dois jatos voam juntos. P1: WASD + Espaço, P2: setas + Ctrl direito. Combustível e velocidade "
-     "são compartilhados; a cada 10.000 pontos da equipe os dois ganham uma vida."},
+     "Both jets fly together as one team: score, fuel and speed are shared, only lives are separate. "
+     "Every 10,000 points gives both players an extra life. P1: WASD + Space, P2: arrows + Right Ctrl.",
+     "Os dois jatos voam juntos como uma equipe: pontos, combustível e velocidade são compartilhados, só as "
+     "vidas são separadas. A cada 10.000 pontos os dois ganham uma vida. P1: WASD + Espaço, P2: setas + Ctrl direito."},
     {"mode.hint.coop_rivals",
-     "Both jets fly together, but each player earns their own extra lives every 10,000 of their own points.",
-     "Os dois jatos voam juntos, mas cada jogador ganha vidas extras a cada 10.000 dos seus próprios pontos."},
+     "One against the other: separate scores, and whoever gets further while staying alive wins. Each player "
+     "earns an extra life every 10,000 of their own points.",
+     "Um contra o outro: pontos separados, e vence quem chegar mais longe com vida. Cada jogador ganha uma "
+     "vida a cada 10.000 dos seus próprios pontos."},
     {"coop.out", "OUT", "FORA"},
+    {"coop.dist", "DIST", "DIST"},
+    {"coop.winner", "Player %d wins: went further!", "Jogador %d venceu: chegou mais longe!"},
+    {"coop.draw", "Draw!", "Empate!"},
     {"controls.same_pad", "Both players use the same gamepad.", "Os dois jogadores estão usando o mesmo controle."},
     {"controls.layout_hint", "Defaults: P1 = WASD + Space (or mouse), P2 = arrows + Right Ctrl.",
      "Padrão: P1 = WASD + Espaço (ou mouse), P2 = setas + Ctrl direito."},
@@ -158,6 +163,10 @@ constexpr Entry kStrings[] = {
     {"video.palette_hue", "Palette Hue", "Matiz da Paleta"},
     {"video.palette_sat", "Palette Saturation", "Saturação da Paleta"},
     {"video.hide_hmove", "Hide HMOVE bars", "Esconder barras HMOVE"},
+    {"video.classic_bar", "Classic status bar", "Barra de status clássica"},
+    {"video.classic_bar_tip",
+     "Shows the original game's status bar instead of the new one (score, fuel, distance and each player's lives).",
+     "Mostra a barra de status do jogo original no lugar da nova (placar, combustível, distância e vidas de cada jogador)."},
     {"video.hd_textures", "HD texture packs (texture/)", "Pacotes de textura HD (texture/)"},
     {"video.section_display", "Display", "Tela"},
     {"video.section_image", "Image", "Imagem"},

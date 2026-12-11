@@ -1,4 +1,4 @@
-RiverRaidDefinitiveHDPC v1.0
+RiverRaidDefinitiveHDPC v1.1
 By Gustavo "Spring" Melo (Spring Code)
 
 Unofficial native Windows port of River Raid (Atari 2600, 1982).
@@ -14,6 +14,40 @@ HOW TO PLAY / COMO JOGAR
    Abra o RiverRaidLauncher.exe e clique em Play.
 3. Choose the game mode in the menu (1 player, 2 players, co-op).
    Escolha o modo de jogo no menu (1 jogador, 2 jogadores, co-op).
+
+GAME MODES / MODOS DE JOGO
+--------------------------
+1 Player: the original game.
+  O jogo original.
+2 Players (alternating): the original, one player at a time.
+  O original, um jogador de cada vez.
+Co-op Team: both jets at once; score, fuel and speed are shared,
+  only lives are separate.
+  Os dois jatos juntos; pontos, combustivel e velocidade sao
+  compartilhados, so as vidas sao separadas.
+Co-op Rivals: both jets at once, one against the other; separate
+  score and fuel, whoever gets further while alive wins.
+  Os dois jatos juntos, um contra o outro; pontos e combustivel
+  separados, vence quem chegar mais longe com vida.
+
+NEW IN 1.1 / NOVO NA 1.1
+------------------------
+- New status bar in every mode (score, fuel, distance, lives).
+  The original one: Settings > Graphics > Classic status bar.
+  Nova barra de status em todos os modos (placar, combustivel,
+  distancia, vidas). A original: Configuracoes > Graficos >
+  Barra de status classica.
+- Co-op Team and Rivals follow their rules: Team shares everything
+  except lives; Rivals has separate fuel tanks, distance per player
+  and a winner at game over.
+  Co-op Equipe e Rivais seguem as suas regras: a Equipe compartilha
+  tudo menos as vidas; os Rivais tem tanques separados, distancia
+  por jogador e um vencedor no fim.
+- Player 2's jet now moves and banks exactly like the original jet.
+  O jato do jogador 2 agora se move e inclina igual ao original.
+- Default picture: Modern (widescreen fill, sharp bilinear, FXAA).
+  Imagem padrao: Moderno (tela cheia sem distorcer, bilinear
+  nitido, FXAA).
 
 Player 1 / Jogador 1:  W A S D + Space (or left mouse button)
 Player 2 / Jogador 2:  arrow keys / setas + Right Ctrl (or Numpad 0)

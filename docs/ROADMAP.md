@@ -277,6 +277,41 @@ Corrigidos:
 
 ## Registro de sessões
 
+### 2026-12-11
+- Regras dos modos alinhadas com o design do autor:
+  - **Equipe**: tudo compartilhado menos as vidas. O HUD mostra só as vidas de cada jogador; o placar é
+    o do topo (o da ROM).
+  - **Rivais**: um contra o outro, pontos separados; vence quem chegar mais longe com vida. Distância
+    por jogador = soma da velocidade de rolagem (`$B5`) por quadro enquanto ele está voando. HUD com
+    placar, vidas e distância; no game over aparece o vencedor (empate na distância: maior placar).
+  - Dicas do menu de modos reescritas (EN/PT). README atualizado com os três modos.
+- ✅ Ambiente reinstalado (Git, VS Build Tools 2026) e projeto compilado.
+- ✅ **Jato simulado igual ao original**, medido quadro a quadro com `rr_cooptest --trace`:
+  - movimento lateral: no 1º quadro anda 1 px, depois a velocidade sobe 8/256 px por quadro até
+    1 px/quadro (`$B3` = X, `$B4` = fração); ao soltar, para na hora e zera a fração;
+  - inclinação: o quadro mostra a forma do comando do quadro anterior (reto, inclinado à direita
+    ou o espelho para a esquerda), com deslocamento de +1 px;
+  - **bug corrigido:** a forma inclinada (14 linhas) era guardada como a reta (13 linhas) porque a
+    captura ficava com a mais alta. Agora a reta só é aceita se for simétrica, e cada forma tem o
+    seu lugar.
+- ✅ **Rivais com combustível separado:** o tanque da ROM é de quem pilota o jato da ROM; o outro
+  gasta a mesma taxa medida da ROM (0x20 por quadro). Se o piloto da ROM vai ficar sem combustível
+  e o outro está voando, os papéis trocam (como numa batida) e o sobrevivente leva o próprio
+  combustível. A ROM mata o jato quando o tanque fica abaixo de 0x20.
+- ✅ **Barra de status própria no Rivais** (desenhada no quadro, fonte e ícones próprios): P1 à
+  esquerda e P2 à direita com placar, medidor de combustível e vidas; distância no meio.
+- ✅ **Barra própria também na Equipe**: placar, combustível e distância do time no meio
+  (compartilhados; a distância conta enquanto qualquer um estiver voando), vidas
+  do P1 à esquerda e do P2 à direita. As caixas de vidas do ImGui nos cantos saíram.
+- ✅ **Barra nova também no 1 Jogador** (placar, combustível e distância no meio, vidas à esquerda,
+  lidas do ponteiro de vidas `$C0`). O modo 2 Jogadores alternado continua com a barra original.
+- ✅ Opção **Gráficos > Barra de status clássica** (`classic_status_bar` no ini): volta a barra do
+  jogo original em todos os modos; no co-op as informações de cada jogador vão para caixas nos
+  cantos. O preset Original liga a opção e o Moderno desliga.
+- ✅ Padrão do sistema = preset **Moderno** (o FXAA agora vem ligado). Versão **1.1**; pacote
+  `RiverRaidDefinitiveHDPC-v1.1-win64.zip`.
+- `rr_cooptest`: novas opções `--rivals`, `--trace F0-F1`, `--pin-x` e `--poke F:END:VAL`.
+
 ### 2026-12-10
 - Análise: a ROM do usuário é o 4K NTSC padrão espelhado 4x. O "River Raid PC multi" é um
   remake em GameMaker: Studio 1.x compilado com YYC (sem chunk CODE no `data.win`); a lógica

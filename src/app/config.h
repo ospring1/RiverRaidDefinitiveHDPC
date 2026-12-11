@@ -36,7 +36,7 @@ struct VideoSettings {
     bool widescreen = false;                // extend river banks (Enhanced renderer)
     CrtMode crt = CrtMode::Off;
     float scanlines = 0.35f, curvature = 0.08f, vignette = 0.25f, maskStrength = 0.15f;
-    AntiAlias antiAlias = AntiAlias::Off;
+    AntiAlias antiAlias = AntiAlias::Fxaa;  // defaults = the "Modern (Widescreen)" preset
     int msaa = 4;                           // Enhanced renderer: 0/2/4/8
     bool frameInterpolation = true;         // Enhanced renderer: smooth motion above 60 Hz
     float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f, gamma = 1.0f;
@@ -44,6 +44,7 @@ struct VideoSettings {
     int paletteMode = 1;                    // 0 = NTSC composite (soft), 1 = RGB vivid
     float vibrance = 0.35f;                 // boosts muted colours more than saturated ones
     bool hideHmoveBars = true;
+    bool classicStatusBar = false;          // the game's original status bar instead of the port's
     bool hdTextures = true;                 // use packs from texture/ when present
 };
 

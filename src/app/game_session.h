@@ -45,6 +45,8 @@ public:
     void runFrame(const ConsoleInput& in, int runAhead = 0);
     void setPalette(const PaletteParams& p) { palette_ = makeNtscPalette(p); }
     void setHideHmoveBars(bool on) { hideHmove_ = on; }
+    // true = the game's original status bar; false = the port's own bar.
+    void setClassicStatusBar(bool on) { coop_.setClassicBar(on); }
     // Extra source pixels added on each side to fill wide screens.
     void setWidescreenExtend(int px) { extend_ = px < 0 ? 0 : (px > 400 ? 400 : px); }
     // Restarts with 1 or 2 players (like flipping GAME SELECT and pressing RESET).

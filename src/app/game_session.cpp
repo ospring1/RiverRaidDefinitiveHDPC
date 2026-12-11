@@ -36,6 +36,7 @@ void GameSession::begin(int players, CoopRules coop) {
     // Co-op runs on the ROM's one-player game; player 2 is our own layer.
     players_ = coop != CoopRules::Off ? 1 : std::clamp(players, 1, 2);
     coop_.setRules(coop);
+    coop_.setSoloBar(coop == CoopRules::Off && players_ == 1);
     coop_.reset();
     if (!vcs_) return;
     vcs_->setRam(kGameVariation, uint8_t(players_ - 1));

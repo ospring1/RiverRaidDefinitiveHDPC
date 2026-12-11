@@ -174,7 +174,7 @@ void tabGraphics(App& app) {
     if (ImGui::Button(tr("video.preset_original"))) {
         resetPicture();
         v.aspect = AspectMode::Tv4x3; v.filter = ScaleFilter::Nearest; v.crt = CrtMode::Off;
-        v.antiAlias = AntiAlias::Off; v.hideHmoveBars = false;
+        v.antiAlias = AntiAlias::Off; v.hideHmoveBars = false; v.classicStatusBar = true;
         v.paletteMode = 0; v.vibrance = 0.0f;
         palette = dirty = true;
     }
@@ -183,7 +183,7 @@ void tabGraphics(App& app) {
     if (ImGui::Button(tr("video.preset_modern"))) {
         resetPicture();
         v.aspect = AspectMode::Widescreen; v.filter = ScaleFilter::SharpBilinear; v.crt = CrtMode::Off;
-        v.antiAlias = AntiAlias::Fxaa; v.hideHmoveBars = true;
+        v.antiAlias = AntiAlias::Fxaa; v.hideHmoveBars = true; v.classicStatusBar = false;
         v.paletteMode = 1; v.vibrance = 0.35f;
         palette = dirty = true;
     }
@@ -220,6 +220,8 @@ void tabGraphics(App& app) {
     dirty |= check("video.integer_scale", v.integerScale);
     ImGui::EndDisabled();
     if (check("video.hide_hmove", v.hideHmoveBars)) { palette = true; dirty = true; }
+    if (check("video.classic_bar", v.classicStatusBar)) { palette = true; dirty = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("video.classic_bar_tip"));
 
     dirty |= enumCombo("video.crt", v.crt, {"common.off", "video.crt_scanlines", "video.crt_full"});
     if (v.crt != CrtMode::Off) dirty |= sliderF("video.scanline_strength", v.scanlines, 0.0f, 1.0f);
@@ -612,22 +614,46 @@ void drawCoopHud(App& app) {
     if (!c.active()) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    char p1[64], p2[64];
-    char* out[2] = {p1, p2};
-    for (int p = 0; p < 2; ++p) {
-        if (c.state.out[p])
-            std::snprintf(out[p], 64, "P%d  %06u   %s", p + 1, c.state.score[p], tr("coop.out"));
-        else
-            std::snprintf(out[p], 64, "P%d  %06u   x%d", p + 1, c.state.score[p], c.state.lives[p]);
+    // The port's status bar (coop.cpp) shows score, fuel and lives. With the
+    // classic bar, each player's info goes in boxes in the bottom corners.
+    const bool rivals = c.rules() == CoopRules::OwnIt;
+    const ImU32 colP1 = IM_COL32(247, 230, 66, 255), colP2 = IM_COL32(57, 255, 20, 255);
+    if (c.classicBar()) {
+        char p1[96], p2[96];
+        char* out[2] = {p1, p2};
+        for (int p = 0; p < 2; ++p) {
+            char lives[32];
+            if (c.state.out[p]) std::snprintf(lives, sizeof(lives), "%s", tr("coop.out"));
+            else std::snprintf(lives, sizeof(lives), "x%d", c.state.lives[p]);
+            if (rivals)
+                std::snprintf(out[p], 96, "P%d  %06u   %s   %s %u", p + 1, c.state.score[p], lives,
+                              tr("coop.dist"), c.state.dist[p] / 16);
+            else
+                std::snprintf(out[p], 96, "P%d   %s", p + 1, lives);
+        }
+        const float y = vp->Pos.y + vp->Size.y - ImGui::GetFontSize() - 14;
+        auto box = [&](const char* s, float x, ImU32 col) {
+            const ImVec2 ts = ImGui::CalcTextSize(s);
+            dl->AddRectFilled(ImVec2(x - 8, y - 5), ImVec2(x + ts.x + 8, y + ts.y + 5), IM_COL32(0, 0, 0, 150), 5);
+            dl->AddText(ImVec2(x, y), col, s);
+        };
+        box(p1, vp->Pos.x + 16, colP1);
+        box(p2, vp->Pos.x + vp->Size.x - ImGui::CalcTextSize(p2).x - 16, colP2);
     }
-    const float y = vp->Pos.y + vp->Size.y - ImGui::GetFontSize() - 14;
-    auto box = [&](const char* s, float x, ImU32 col) {
-        const ImVec2 ts = ImGui::CalcTextSize(s);
-        dl->AddRectFilled(ImVec2(x - 8, y - 5), ImVec2(x + ts.x + 8, y + ts.y + 5), IM_COL32(0, 0, 0, 150), 5);
-        dl->AddText(ImVec2(x, y), col, s);
-    };
-    box(p1, vp->Pos.x + 16, IM_COL32(255, 225, 80, 255));
-    box(p2, vp->Pos.x + vp->Size.x - ImGui::CalcTextSize(p2).x - 16, IM_COL32(57, 255, 20, 255));
+
+    // Rivals result at game over: who flew further.
+    if (rivals && c.state.gameOver && c.state.winner >= 0) {
+        char msg[128];
+        if (c.state.winner == 2) std::snprintf(msg, sizeof(msg), "%s", tr("coop.draw"));
+        else std::snprintf(msg, sizeof(msg), tr("coop.winner"), c.state.winner + 1);
+        const float big = ImGui::GetFontSize() * 1.6f;
+        const ImVec2 ts = ImGui::CalcTextSize(msg);
+        const ImVec2 sz(ts.x * 1.6f, ts.y * 1.6f);
+        const ImVec2 p(vp->Pos.x + (vp->Size.x - sz.x) / 2, vp->Pos.y + vp->Size.y * 0.42f);
+        dl->AddRectFilled(ImVec2(p.x - 16, p.y - 10), ImVec2(p.x + sz.x + 16, p.y + sz.y + 10), IM_COL32(0, 0, 0, 190), 8);
+        const ImU32 col = c.state.winner == 0 ? colP1 : c.state.winner == 1 ? colP2 : IM_COL32(255, 255, 255, 255);
+        dl->AddText(ImGui::GetFont(), big, p, col, msg);
+    }
 }
 
 void drawOverlay(App& app) {

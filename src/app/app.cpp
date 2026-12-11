@@ -228,6 +228,7 @@ void App::applyPalette() {
     p.rgb = settings.video.paletteMode == 1;
     game.setPalette(p);
     game.setHideHmoveBars(settings.video.hideHmoveBars);
+    game.setClassicStatusBar(settings.video.classicStatusBar);
 }
 
 void App::saveSettings() {
