@@ -132,16 +132,6 @@ controller #1 and player 2 controller #2 by default; both can be changed there.
   are shown greyed out in the menu. Widescreen fill and FXAA already work in the standard renderer.
 - Only the NTSC dump is recognized; PAL dumps are not supported yet.
 
-Full list, progress log and plans (in Portuguese): [docs/ROADMAP.md](docs/ROADMAP.md).
-
-## Roadmap
-
-1. Co-op: guided missile for the simulated jet, co-op state in save states.
-2. 1 Player Escort mode (wingman).
-3. HD renderer: MSAA, frame interpolation and HD texture packs (`texture` folder).
-4. Mods (`mods` folder).
-5. Online co-op (rollback): the core is deterministic and serializable.
-
 ## Reporting bugs
 
 Open an issue with what you were doing and the game mode, and attach the newest log from the `logs` folder
