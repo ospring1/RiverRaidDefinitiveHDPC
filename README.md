@@ -124,14 +124,6 @@ Mods and texture packs you add are your own responsibility; none are included.
 Every binding can be changed in **Settings > Controls** (right-click a binding to clear it). Player 1 uses
 controller #1 and player 2 controller #2 by default; both can be changed there.
 
-## Known issues
-
-- Co-op: the simulated jet's missile flies straight (the original one is guided on difficulty B).
-- Save states do not store all of the co-op state (player 2's score and lives are only partly restored).
-- The HD renderer (MSAA, frame interpolation above 60 Hz, HD texture packs) and mods are not done yet: these options
-  are shown greyed out in the menu. Widescreen fill and FXAA already work in the standard renderer.
-- Only the NTSC dump is recognized; PAL dumps are not supported yet.
-
 ## Reporting bugs
 
 Open an issue with what you were doing and the game mode, and attach the newest log from the `logs` folder
