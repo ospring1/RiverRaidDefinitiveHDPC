@@ -129,9 +129,6 @@ Technical notes: [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ### Projects studied
 
-- River Raid commented disassembly by Thomas Jentzsch ([MiniDig](https://www.qotile.net/minidig/)) — reference for
-  the RAM map and game flow; no part of it is included.
-- "River Ride PC multi" fan remake — studied for the co-op rules; no code or assets are used.
 - Atari 2600 hardware documentation by the AtariAge and Stella communities.
 
 ### Tools used
